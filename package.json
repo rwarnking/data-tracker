@@ -1,0 +1,22 @@
+{
+  "name": "personal-data-tracker",
+  "private": true,
+  "version": "0.1.0-a",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "~5.7.2",
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
+  }
+}
