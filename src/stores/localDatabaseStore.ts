@@ -1,0 +1,337 @@
+import { shallowRef } from "vue";
+import type { Event } from "../types/event";
+import type {
+  LocalActivityEntry,
+  LocalDatabaseState,
+  LocalEventRecord,
+  LocalEventUpdate,
+} from "../types/localDatabase";
+import type { NewTracker, Tracker } from "../types/tracker";
+import {
+  createNumericEvent,
+  createTimestampEvent,
+  deletePendingEvent,
+  editPendingEvent,
+} from "../services/events";
+import type { LocalDatabaseStorage } from "../services/localDatabaseStorage";
+import { createTracker } from "../services/trackers";
+import {
+  pauseTimerSession,
+  resumeTimerSession,
+  startTimerSession,
+  stopTimerSession,
+  type TimerSession,
+} from "../services/timerSession";
+import { createDatabaseSnapshot } from "../services/database";
+import { createId } from "../utils/ids";
+import { assertUtcTimestamp, toUtcIsoString } from "../utils/dates";
+
+export class LocalDatabaseStore {
+  readonly state = shallowRef<LocalDatabaseState | null>(null);
+  private writeQueue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly storage: LocalDatabaseStorage) {}
+
+  async initialize(): Promise<void> {
+    const loaded = await this.storage.load();
+    const state = loaded ?? createEmptyLocalDatabaseState();
+    validateLocalDatabaseState(state);
+    if (!loaded) {
+      await this.storage.save(state);
+    }
+    this.state.value = state;
+  }
+
+  addTracker(definition: NewTracker): Promise<Tracker> {
+    return this.update((state) => {
+      const tracker = createTracker(definition);
+      state.trackers.push(tracker);
+      return tracker;
+    });
+  }
+
+  addEvent(event: Event): Promise<LocalEventRecord> {
+    return this.update((state) => {
+      const record: LocalEventRecord = { event, status: "pending" };
+      state.events.push(record);
+      return record;
+    });
+  }
+
+  async trackNow(trackerId: string, value?: number): Promise<Event> {
+    const tracker = this.requireTracker(trackerId);
+    if (tracker.type === "timestamp") {
+      const { event } = await this.addEvent(createTimestampEvent(trackerId));
+      return event;
+    }
+    if (tracker.type === "numeric") {
+      if (value === undefined || !Number.isFinite(value)) {
+        throw new TypeError("Enter a valid numeric value.");
+      }
+      const { event } = await this.addEvent(createNumericEvent(trackerId, value));
+      return event;
+    }
+    throw new TypeError("Timerange events must use the timer controls.");
+  }
+
+  startTimer(trackerId: string, startedAt: Date | string = new Date()): Promise<TimerSession> {
+    return this.update((state) => {
+      const tracker = findTracker(state, trackerId);
+      if (tracker.type !== "timerange") {
+        throw new TypeError("Only timerange trackers can start a timer.");
+      }
+      if (state.timerSessions.some((session) => session.trackerId === trackerId)) {
+        throw new Error("This tracker already has an active timer session on this device.");
+      }
+      const session = startTimerSession(trackerId, startedAt);
+      state.timerSessions.push(session);
+      return session;
+    });
+  }
+
+  pauseTimer(trackerId: string, pausedAt: Date | string = new Date()): Promise<TimerSession> {
+    return this.update((state) => {
+      const index = findTimerSessionIndex(state, trackerId);
+      const session = pauseTimerSession(state.timerSessions[index], pausedAt);
+      state.timerSessions[index] = session;
+      return session;
+    });
+  }
+
+  resumeTimer(trackerId: string, resumedAt: Date | string = new Date()): Promise<TimerSession> {
+    return this.update((state) => {
+      const index = findTimerSessionIndex(state, trackerId);
+      const session = resumeTimerSession(state.timerSessions[index], resumedAt);
+      state.timerSessions[index] = session;
+      return session;
+    });
+  }
+
+  stopTimer(trackerId: string, stoppedAt: Date | string = new Date()): Promise<Event> {
+    return this.update((state) => {
+      const index = findTimerSessionIndex(state, trackerId);
+      const event = stopTimerSession(state.timerSessions[index], stoppedAt);
+      state.timerSessions.splice(index, 1);
+      state.events.push({ event, status: "pending" });
+      return event;
+    });
+  }
+
+  editEvent(eventId: string, update: LocalEventUpdate): Promise<Event> {
+    return this.update((state) => {
+      const record = findEventRecord(state, eventId);
+      assertPending(record.status);
+
+      let updated: Event;
+      switch (record.event.type) {
+        case "timestamp":
+          if (update.type !== "timestamp") {
+            throw new TypeError("Event type cannot be changed.");
+          }
+          updated = editPendingEvent(
+            record.event,
+            { timestamp: update.timestamp },
+            record.status,
+          );
+          break;
+        case "numeric":
+          if (update.type !== "numeric") {
+            throw new TypeError("Event type cannot be changed.");
+          }
+          updated = editPendingEvent(
+            record.event,
+            { timestamp: update.timestamp, value: update.value },
+            record.status,
+          );
+          break;
+        case "timerange":
+          if (update.type !== "timerange") {
+            throw new TypeError("Event type cannot be changed.");
+          }
+          updated = editPendingEvent(
+            record.event,
+            { segments: update.segments },
+            record.status,
+          );
+          break;
+      }
+
+      if (updated !== record.event) {
+        record.event = updated;
+        state.activity.unshift({
+          id: createId(),
+          action: "edited",
+          event: updated,
+          recordedAt: new Date().toISOString(),
+        });
+      }
+      return updated;
+    });
+  }
+
+  deleteEvent(eventId: string): Promise<void> {
+    return this.update((state) => {
+      const record = findEventRecord(state, eventId);
+      assertPending(record.status);
+      const remainingIds = new Set(
+        deletePendingEvent(
+          state.events.map(({ event }) => event),
+          eventId,
+          record.status,
+        ).map((event) => event.id),
+      );
+      state.events = state.events.filter(({ event }) => remainingIds.has(event.id));
+      state.activity.unshift({
+        id: createId(),
+        action: "deleted",
+        event: record.event,
+        recordedAt: new Date().toISOString(),
+      });
+    });
+  }
+
+  setTimezone(timezone: string): Promise<void> {
+    return this.update((state) => {
+      createDatabaseSnapshot(timezone, state.trackers, state.events.map(({ event }) => event));
+      state.timezone = timezone;
+    });
+  }
+
+  private requireTracker(trackerId: string): Tracker {
+    const state = this.state.value;
+    if (!state) {
+      throw new Error("Local data has not been initialized.");
+    }
+    return findTracker(state, trackerId);
+  }
+
+  private update<T>(mutate: (state: LocalDatabaseState) => T): Promise<T> {
+    const operation = this.writeQueue.then(async () => {
+      const current = this.state.value;
+      if (!current) {
+        throw new Error("Local data has not been initialized.");
+      }
+      const next = cloneState(current);
+      const result = mutate(next);
+      validateLocalDatabaseState(next);
+      await this.storage.save(next);
+      this.state.value = next;
+      return result;
+    });
+
+    this.writeQueue = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+}
+
+export function createEmptyLocalDatabaseState(
+  timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+): LocalDatabaseState {
+  return {
+    version: 1,
+    timezone,
+    trackers: [],
+    events: [],
+    timerSessions: [],
+    activity: [],
+  };
+}
+
+function validateLocalDatabaseState(state: LocalDatabaseState): void {
+  if (!state || state.version !== 1) {
+    throw new TypeError("Unsupported or invalid local database state.");
+  }
+  createDatabaseSnapshot(
+    state.timezone,
+    state.trackers,
+    state.events.map(({ event }) => event),
+  );
+
+  const trackerTypes = new Map(state.trackers.map((tracker) => [tracker.id, tracker.type]));
+  for (const record of state.events) {
+    if (record.status !== "pending" && record.status !== "committed") {
+      throw new TypeError("Local event state must be pending or committed.");
+    }
+  }
+
+  const sessionTrackers = new Set<string>();
+  for (const session of state.timerSessions) {
+    if (trackerTypes.get(session.trackerId) !== "timerange") {
+      throw new TypeError("A local timer session must reference a timerange tracker.");
+    }
+    if (sessionTrackers.has(session.trackerId)) {
+      throw new TypeError("Only one timer session per tracker can be active on this device.");
+    }
+    sessionTrackers.add(session.trackerId);
+    validateTimerSession(session);
+  }
+
+  for (const entry of state.activity) {
+    assertUtcTimestamp(entry.recordedAt, "Activity timestamp");
+  }
+}
+
+function validateTimerSession(session: TimerSession): void {
+  if (!session.id.trim() || !session.trackerId.trim() || session.revision < 1) {
+    throw new TypeError("Invalid local timer session.");
+  }
+  let previousEnd: number | undefined;
+  for (const segment of session.segments) {
+    assertUtcTimestamp(segment.start, "Timer segment start");
+    assertUtcTimestamp(segment.end, "Timer segment end");
+    const start = Date.parse(segment.start);
+    const end = Date.parse(segment.end);
+    if (start >= end || (previousEnd !== undefined && start < previousEnd)) {
+      throw new TypeError("Invalid completed timer segment.");
+    }
+    previousEnd = end;
+  }
+  if (session.activeSegmentStart) {
+    assertUtcTimestamp(session.activeSegmentStart, "Active timer segment start");
+    if (
+      previousEnd !== undefined &&
+      Date.parse(session.activeSegmentStart) < previousEnd
+    ) {
+      throw new TypeError("An active timer segment cannot precede a completed segment.");
+    }
+  } else if (session.segments.length === 0) {
+    throw new TypeError("A paused timer session must contain a completed segment.");
+  }
+}
+
+function findTracker(state: LocalDatabaseState, trackerId: string): Tracker {
+  const tracker = state.trackers.find((item) => item.id === trackerId);
+  if (!tracker) {
+    throw new Error(`Tracker ${trackerId} was not found.`);
+  }
+  return tracker;
+}
+
+function findTimerSessionIndex(state: LocalDatabaseState, trackerId: string): number {
+  const index = state.timerSessions.findIndex((session) => session.trackerId === trackerId);
+  if (index < 0) {
+    throw new Error("No timer session exists for this tracker.");
+  }
+  return index;
+}
+
+function findEventRecord(state: LocalDatabaseState, eventId: string): LocalEventRecord {
+  const record = state.events.find((item) => item.event.id === eventId);
+  if (!record) {
+    throw new Error(`Event ${eventId} was not found.`);
+  }
+  return record;
+}
+
+function assertPending(state: string): asserts state is "pending" {
+  if (state !== "pending") {
+    throw new Error("Committed events are immutable.");
+  }
+}
+
+function cloneState(state: LocalDatabaseState): LocalDatabaseState {
+  return JSON.parse(JSON.stringify(state)) as LocalDatabaseState;
+}

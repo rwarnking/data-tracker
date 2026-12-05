@@ -1,0 +1,363 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import EventDialog from "./components/EventDialog.vue";
+import EventHistory from "./components/EventHistory.vue";
+import TrackerCard from "./components/TrackerCard.vue";
+import TrackerCreateDialog from "./components/TrackerCreateDialog.vue";
+import { IndexedDbLocalDatabaseStorage } from "./services/localDatabaseStorage";
+import { LocalDatabaseStore } from "./stores/localDatabaseStore";
+import type { Event } from "./types/event";
+import type { LocalEventUpdate } from "./types/localDatabase";
+import type { NewTracker, Tracker } from "./types/tracker";
+import type { TimerSession } from "./services/timerSession";
+import "./style.css";
+
+type View = "tracking" | "history" | "analysis";
+
+const store = new LocalDatabaseStore(new IndexedDbLocalDatabaseStorage());
+const state = store.state;
+const activeView = ref<View>("tracking");
+const loading = ref(true);
+const appError = ref("");
+const notice = ref("");
+const createDialogOpen = ref(false);
+const eventDialogOpen = ref(false);
+const settingsOpen = ref(false);
+const settingsError = ref("");
+const selectedTracker = ref<Tracker | null>(null);
+const editingEvent = ref<Event | null>(null);
+const timezoneInput = ref("");
+
+const pageTitle = computed(() => {
+  if (activeView.value === "history") {
+    return "Event history";
+  }
+  if (activeView.value === "analysis") {
+    return "Analysis";
+  }
+  return "Your trackers";
+});
+
+onMounted(async () => {
+  try {
+    await store.initialize();
+    timezoneInput.value = state.value?.timezone ?? "UTC";
+  } catch (error) {
+    appError.value = getErrorMessage(error);
+  } finally {
+    loading.value = false;
+  }
+});
+
+function eventsFor(trackerId: string) {
+  return state.value?.events.filter((record) => record.event.trackerId === trackerId) ?? [];
+}
+
+function sessionFor(trackerId: string): TimerSession | undefined {
+  return state.value?.timerSessions.find((session) => session.trackerId === trackerId);
+}
+
+function openManualEntry(tracker: Tracker): void {
+  appError.value = "";
+  notice.value = "";
+  selectedTracker.value = tracker;
+  editingEvent.value = null;
+  eventDialogOpen.value = true;
+}
+
+function openEditEvent(event: Event): void {
+  appError.value = "";
+  notice.value = "";
+  const tracker = state.value?.trackers.find((item) => item.id === event.trackerId);
+  if (!tracker) {
+    appError.value = "This event references a tracker that is not available locally.";
+    return;
+  }
+  selectedTracker.value = tracker;
+  editingEvent.value = event;
+  eventDialogOpen.value = true;
+}
+
+function openCreateDialog(): void {
+  appError.value = "";
+  notice.value = "";
+  createDialogOpen.value = true;
+}
+
+function openSettings(): void {
+  appError.value = "";
+  notice.value = "";
+  settingsError.value = "";
+  timezoneInput.value = state.value?.timezone ?? "UTC";
+  settingsOpen.value = true;
+}
+
+function closeEventDialog(): void {
+  eventDialogOpen.value = false;
+  selectedTracker.value = null;
+  editingEvent.value = null;
+}
+
+async function createTracker(definition: NewTracker): Promise<void> {
+  await runSafely(async () => {
+    await store.addTracker(definition);
+    createDialogOpen.value = false;
+    notice.value = "Tracker saved locally.";
+  });
+}
+
+async function trackNow(trackerId: string, value?: number): Promise<void> {
+  await runSafely(async () => {
+    await store.trackNow(trackerId, value);
+    notice.value = "Event saved locally and pending sync.";
+  });
+}
+
+async function handleTimerAction(
+  trackerId: string,
+  action: "start" | "pause" | "resume" | "stop",
+): Promise<void> {
+  await runSafely(async () => {
+    if (action === "start") {
+      await store.startTimer(trackerId);
+    } else if (action === "pause") {
+      await store.pauseTimer(trackerId);
+    } else if (action === "resume") {
+      await store.resumeTimer(trackerId);
+    } else {
+      await store.stopTimer(trackerId);
+    }
+    notice.value = action === "stop" ? "Timer stopped and saved locally." : "Timer state saved locally.";
+  });
+}
+
+async function saveCreatedEvent(event: Event): Promise<void> {
+  await runSafely(async () => {
+    await store.addEvent(event);
+    closeEventDialog();
+    notice.value = "Event saved locally and pending sync.";
+  });
+}
+
+async function saveEventEdit(payload: {
+  eventId: string;
+  update: LocalEventUpdate;
+}): Promise<void> {
+  await runSafely(async () => {
+    await store.editEvent(payload.eventId, payload.update);
+    closeEventDialog();
+    notice.value = "Pending event changes saved locally.";
+  });
+}
+
+async function deleteEvent(eventId: string): Promise<void> {
+  const record = state.value?.events.find((item) => item.event.id === eventId);
+  if (!record || record.status !== "pending") {
+    appError.value = "Only pending local events can be deleted.";
+    return;
+  }
+  if (!window.confirm("Delete this pending event? It will be removed from the local working copy.")) {
+    return;
+  }
+  await runSafely(async () => {
+    await store.deleteEvent(eventId);
+    notice.value = "Pending event deleted locally.";
+  });
+}
+
+async function saveTimezone(): Promise<void> {
+  settingsError.value = "";
+  try {
+    await store.setTimezone(timezoneInput.value.trim());
+    settingsOpen.value = false;
+    notice.value = "Timezone preference saved locally.";
+  } catch (error) {
+    settingsError.value = getErrorMessage(error);
+  }
+}
+
+async function runSafely(action: () => Promise<void>): Promise<void> {
+  appError.value = "";
+  notice.value = "";
+  try {
+    await action();
+  } catch (error) {
+    appError.value = getErrorMessage(error);
+  }
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "The operation could not be completed.";
+}
+</script>
+
+<template>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" @click.prevent="activeView = 'tracking'">
+        <span class="brand-mark">◈</span>
+        <span>Daymark</span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <button type="button" :class="{ active: activeView === 'tracking' }" @click="activeView = 'tracking'">
+          Tracking
+        </button>
+        <button type="button" :class="{ active: activeView === 'history' }" @click="activeView = 'history'">
+          History
+        </button>
+        <button type="button" :class="{ active: activeView === 'analysis' }" @click="activeView = 'analysis'">
+          Analysis
+        </button>
+      </nav>
+
+      <button class="settings-button" type="button" aria-label="Settings" @click="openSettings">
+        <span aria-hidden="true">⚙</span>
+        <span class="settings-label">Settings</span>
+      </button>
+    </header>
+
+    <main class="main-content">
+      <div v-if="loading" class="loading-state" role="status">Opening your local tracker…</div>
+
+      <section v-else-if="appError && !state" class="storage-error" role="alert">
+        <div class="empty-icon">!</div>
+        <h1>Local data is unavailable</h1>
+        <p>{{ appError }}</p>
+        <p class="muted">Your data has not been overwritten. Check browser storage access and reload.</p>
+      </section>
+
+      <template v-else-if="state">
+        <div v-if="appError" class="inline-alert" role="alert">
+          <span>{{ appError }}</span>
+          <button class="icon-button" type="button" aria-label="Dismiss error" @click="appError = ''">×</button>
+        </div>
+        <p v-if="notice" class="save-notice" role="status">{{ notice }}</p>
+
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">{{ state.timezone }} · Saved on this device</p>
+            <h1>{{ pageTitle }}</h1>
+            <p class="muted page-subtitle">
+              Local changes stay available offline and remain pending until sync is added.
+            </p>
+          </div>
+          <button
+            v-if="activeView === 'tracking'"
+            class="button button-primary desktop-add"
+            type="button"
+            @click="openCreateDialog"
+          >
+            <span aria-hidden="true">＋</span> Add tracker
+          </button>
+        </header>
+
+        <section v-if="activeView === 'tracking'" class="tracker-list">
+          <div v-if="state.trackers.length === 0" class="empty-card welcome-card">
+            <span class="empty-icon">✳</span>
+            <h2>Start with one small thing</h2>
+            <p class="muted">Create a tracker for a moment, a timer, or a number you want to remember.</p>
+            <button class="button button-primary" type="button" @click="openCreateDialog">
+              Create your first tracker
+            </button>
+          </div>
+
+          <TrackerCard
+            v-for="tracker in state.trackers"
+            :key="tracker.id"
+            :tracker="tracker"
+            :timezone="state.timezone"
+            :events="eventsFor(tracker.id)"
+            :session="sessionFor(tracker.id)"
+            @track="(value) => trackNow(tracker.id, value)"
+            @timer="(action) => handleTimerAction(tracker.id, action)"
+            @manual="openManualEntry(tracker)"
+          />
+        </section>
+
+        <EventHistory
+          v-else-if="activeView === 'history'"
+          :events="state.events"
+          :trackers="state.trackers"
+          :activity="state.activity"
+          :timezone="state.timezone"
+          @edit="openEditEvent"
+          @delete="deleteEvent"
+        />
+
+        <section v-else class="empty-card analysis-placeholder">
+          <span class="empty-icon">◌</span>
+          <h2>Your patterns will appear here</h2>
+          <p class="muted">Analysis and visualizations are planned for a later phase.</p>
+        </section>
+      </template>
+    </main>
+
+    <button
+      v-if="!loading && state && activeView === 'tracking'"
+      class="floating-add"
+      type="button"
+      aria-label="Create tracker"
+      @click="openCreateDialog"
+    >
+      +
+    </button>
+
+    <TrackerCreateDialog
+      :open="createDialogOpen"
+      :save-error="appError"
+      @cancel="createDialogOpen = false"
+      @save="createTracker"
+    />
+
+    <EventDialog
+      v-if="selectedTracker"
+      :open="eventDialogOpen"
+      :tracker="selectedTracker"
+      :timezone="state?.timezone ?? 'UTC'"
+      :event="editingEvent ?? undefined"
+      :save-error="appError"
+      @cancel="closeEventDialog"
+      @create="saveCreatedEvent"
+      @edit="saveEventEdit"
+    />
+
+    <div v-if="settingsOpen && state" class="modal-backdrop" @click.self="settingsOpen = false">
+      <section
+        class="modal-panel settings-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+      >
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">Preferences</p>
+            <h2 id="settings-title">Settings</h2>
+          </div>
+          <button class="icon-button" type="button" aria-label="Close settings" @click="settingsOpen = false">
+            ×
+          </button>
+        </header>
+        <form class="form-stack" @submit.prevent="saveTimezone">
+          <label>
+            IANA timezone
+            <input v-model="timezoneInput" required placeholder="Europe/Berlin" />
+          </label>
+          <p class="helper-text">
+            Local dates are interpreted in this timezone. Use a name such as Europe/Berlin or America/New_York.
+          </p>
+          <p v-if="settingsError" class="form-error" role="alert">{{ settingsError }}</p>
+          <footer class="modal-actions">
+            <button class="button button-quiet" type="button" @click="settingsOpen = false">Cancel</button>
+            <button class="button button-primary" type="submit">Save settings</button>
+          </footer>
+        </form>
+      </section>
+    </div>
+
+    <footer class="app-footer">
+      <span>Private by design</span>
+      <span>Local data · {{ state?.timezone ?? "…" }}</span>
+    </footer>
+  </div>
+</template>
