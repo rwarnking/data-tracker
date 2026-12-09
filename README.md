@@ -26,6 +26,7 @@ stores its working copy locally, with no application server.
 - Set an IANA timezone.
 - Encrypt GitHub database files with browser-native AES-256-GCM and PBKDF2.
 - Configure multiple GitHub repositories, merge remote updates, and commit changes manually.
+- Preserve pending changes across failures, including event-ID collisions and remote branch races.
 
 GitHub repositories contain only encrypted database files; the local IndexedDB
 working copy is **not encrypted**. The app has no backend and never creates
@@ -40,8 +41,9 @@ GitHub repository with a fine-grained token and encryption passphrase. The
 token needs Contents read/write access to that repository. The repository must
 be empty for a new database, or contain an existing database
 at `main/database.enc`. Use **Commit now** to publish pending changes; a weekly
-reminder is offered while the app is open. Remembering a token or passphrase is
-optional and stores it in the browser profile.
+reminder is offered while the app is open. Branch races are refreshed and
+retried once; failed commits remain pending for a later retry. Remembering a
+token or passphrase is optional and stores it in the browser profile.
 
 ## Development
 

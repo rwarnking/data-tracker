@@ -10,12 +10,12 @@ import {
   LocalStorageGitHubConfigurationStorage,
 } from "./services/githubConfigurationStorage";
 import {
-  GitHubConflictError,
   GitHubRepository,
   parseGitHubRepositoryUrl,
   type RemoteDatabaseRead,
 } from "./services/githubRepository";
 import { toDatabaseSnapshot } from "./types/localDatabase";
+import { synchronizeDatabase } from "./services/synchronization";
 import type {
   GitHubConfigurationState,
   GitHubDatabaseConfiguration,
@@ -419,76 +419,27 @@ async function commitNow(): Promise<void> {
 
   connectionBusy.value = true;
   try {
-    await store.value.flush();
     const repository = new GitHubRepository(database, activeToken.value);
-    const remote = await repository.readDatabaseWithContext(context);
-    if (!remote) {
-      throw new Error("The configured GitHub repository is empty; no commit was made.");
-    }
-    const preserveLocalTimezone = Boolean(
-      database.committedTimezone &&
-        store.value.state.value?.timezone !== database.committedTimezone,
-    );
-    await store.value.mergeRemoteSnapshot(remote.snapshot, preserveLocalTimezone);
-    if (!hasUnpublishedSnapshot(remote.snapshot)) {
-      saveRemoteBaseline(database, remote);
+    const result = await synchronizeDatabase({
+      repository,
+      store: store.value,
+      context,
+      committedTimezone: database.committedTimezone,
+      commitMessage: makeCommitMessage(),
+    });
+    if (result.status === "already-current") {
+      saveRemoteBaseline(database, result);
       notice.value = "The remote database already contains all changes; no new commit was needed.";
       return;
     }
 
-    let snapshot = toDatabaseSnapshot(store.value.state.value!);
-    let includedEvents = snapshot.events;
-    let trackerIds = snapshot.trackers.map((tracker) => tracker.id);
-    let commit;
-    try {
-      commit = await repository.commitDatabase(
-        snapshot,
-        context,
-        remote.commitSha,
-        remote.trackerFileIds,
-        makeCommitMessage(),
-      );
-    } catch (error) {
-      if (!(error instanceof GitHubConflictError)) {
-        throw error;
-      }
-      const refreshed = await repository.readDatabaseWithContext(context);
-      if (!refreshed) {
-        throw error;
-      }
-      const preserveLocalTimezone = Boolean(
-        database.committedTimezone &&
-          store.value.state.value?.timezone !== database.committedTimezone,
-      );
-      await store.value.mergeRemoteSnapshot(refreshed.snapshot, preserveLocalTimezone);
-      if (!hasUnpublishedSnapshot(refreshed.snapshot)) {
-        saveRemoteBaseline(database, refreshed);
-        notice.value = "The remote database already contains all changes; no new commit was needed.";
-        return;
-      }
-      snapshot = toDatabaseSnapshot(store.value.state.value!);
-      includedEvents = snapshot.events;
-      trackerIds = snapshot.trackers.map((tracker) => tracker.id);
-      commit = await repository.commitDatabase(
-        snapshot,
-        context,
-        refreshed.commitSha,
-        refreshed.trackerFileIds,
-        makeCommitMessage(),
-      );
-    }
-
-    await store.value.markEventsCommitted(includedEvents);
     const updatedDatabase: GitHubDatabaseConfiguration = {
       ...database,
-      lastRemoteSha: commit.commitSha,
+      lastRemoteSha: result.commitSha,
       lastCommitAt: new Date().toISOString(),
-      committedTimezone: snapshot.timezone,
-      trackerFileIds: commit.trackerFileIds,
-      committedTrackerIds: [...new Set([
-        ...database.committedTrackerIds,
-        ...trackerIds,
-      ])],
+      committedTimezone: result.snapshot.timezone,
+      trackerFileIds: result.trackerFileIds,
+      committedTrackerIds: result.snapshot.trackers.map((tracker) => tracker.id),
     };
     const nextConfiguration = {
       ...configuration.value,
@@ -506,21 +457,9 @@ async function commitNow(): Promise<void> {
   }
 }
 
-function hasUnpublishedSnapshot(remoteSnapshot: RemoteDatabaseRead["snapshot"]): boolean {
-  const local = store.value.state.value!;
-  const committedTrackerIds = new Set(
-    remoteSnapshot.trackers.map((tracker) => tracker.id),
-  );
-  return (
-    local.events.some((record) => record.status === "pending") ||
-    local.trackers.some((tracker) => !committedTrackerIds.has(tracker.id)) ||
-    local.timezone !== remoteSnapshot.timezone
-  );
-}
-
 function saveRemoteBaseline(
   database: GitHubDatabaseConfiguration,
-  remote: RemoteDatabaseRead,
+  remote: Pick<RemoteDatabaseRead, "commitSha" | "trackerFileIds" | "snapshot">,
 ): void {
   const updatedDatabase: GitHubDatabaseConfiguration = {
     ...database,

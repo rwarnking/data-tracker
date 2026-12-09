@@ -58,9 +58,9 @@ export interface RemoteDatabaseCommit {
 export class GitHubApiError extends Error {
   constructor(
     readonly status: number,
-    message: string,
+    readonly detail: string,
   ) {
-    super(`GitHub API request failed (${status}): ${message}`);
+    super(`GitHub API request failed (${status}): ${detail}`);
     this.name = "GitHubApiError";
   }
 }
@@ -219,9 +219,9 @@ export class GitHubRepository {
         body: JSON.stringify({ ref: "refs/heads/main", sha: commitSha }),
       });
     } catch (error) {
-      if (error instanceof GitHubApiError && (error.status === 409 || error.status === 422)) {
+      if (isReferenceConflict(error)) {
         throw new GitHubConflictError(
-          "The repository changed while it was being initialized. No existing branch was overwritten.",
+          `The repository changed while it was being initialized (${error.detail}). No existing branch was overwritten.`,
         );
       }
       throw error;
@@ -258,8 +258,10 @@ export class GitHubRepository {
         body: JSON.stringify({ sha: commitSha, force: false }),
       });
     } catch (error) {
-      if (error instanceof GitHubApiError && (error.status === 409 || error.status === 422)) {
-        throw new GitHubConflictError();
+      if (isReferenceConflict(error)) {
+        throw new GitHubConflictError(
+          `The remote main branch rejected the update (${error.detail}). Local changes were kept.`,
+        );
       }
       throw error;
     }
@@ -442,4 +444,19 @@ function fileIdsFromIndex(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isReferenceConflict(error: unknown): error is GitHubApiError {
+  if (!(error instanceof GitHubApiError)) {
+    return false;
+  }
+  if (error.status === 409) {
+    return true;
+  }
+  return (
+    error.status === 422 &&
+    /not a fast forward|fast-forward|reference.+already exists|already exists/i.test(
+      error.detail,
+    )
+  );
 }

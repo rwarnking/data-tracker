@@ -203,21 +203,6 @@ export class LocalDatabaseStore {
     });
   }
 
-  replaceWithRemoteSnapshot(snapshot: DatabaseSnapshot): Promise<void> {
-    return this.update((state) => {
-      const validated = createDatabaseSnapshot(
-        snapshot.timezone,
-        snapshot.trackers,
-        snapshot.events,
-      );
-      state.timezone = validated.timezone;
-      state.trackers = validated.trackers;
-      state.events = validated.events.map((event) => ({ event, status: "committed" }));
-      state.timerSessions = [];
-      state.activity = [];
-    });
-  }
-
   mergeRemoteSnapshot(
     snapshot: DatabaseSnapshot,
     preserveLocalTimezone = false,
@@ -240,6 +225,20 @@ export class LocalDatabaseStore {
       }
 
       const remoteEvents = new Map(remote.events.map((event) => [event.id, event]));
+      const deletedEventIds = new Set(
+        state.activity
+          .filter((entry) => entry.action === "deleted")
+          .map((entry) => entry.event.id),
+      );
+      const reintroducedDeletedEvent = remote.events.find((event) =>
+        deletedEventIds.has(event.id),
+      );
+      if (reintroducedDeletedEvent) {
+        throw new Error(
+          `Event ${reintroducedDeletedEvent.id} was deleted locally but exists remotely. Local history was kept; resolve this synchronization conflict before retrying.`,
+        );
+      }
+
       const mergedEvents = new Map<string, LocalEventRecord>(
         remote.events.map((event) => [event.id, { event, status: "committed" as const }]),
       );
@@ -258,6 +257,11 @@ export class LocalDatabaseStore {
           mergedEvents.set(replacement.id, { event: replacement, status: "pending" });
           continue;
         }
+        if (record.status === "committed") {
+          throw new Error(
+            `Committed event ${record.event.id} is missing remotely. Local history was kept; resolve this synchronization conflict before retrying.`,
+          );
+        }
         mergedEvents.set(record.event.id, record);
       }
 
@@ -268,12 +272,6 @@ export class LocalDatabaseStore {
       state.timerSessions = state.timerSessions.filter((session) =>
         trackerIds.has(session.trackerId),
       );
-    });
-  }
-
-  markAllEventsCommitted(): Promise<void> {
-    return this.update((state) => {
-      state.events = state.events.map((record) => ({ ...record, status: "committed" }));
     });
   }
 

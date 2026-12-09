@@ -3,6 +3,7 @@ import { createDatabaseSnapshot } from "../src/services/database";
 import { createEncryptionContext } from "../src/services/encryption";
 import {
   GitHubConflictError,
+  GitHubApiError,
   GitHubRepository,
   parseGitHubRepositoryUrl,
 } from "../src/services/githubRepository";
@@ -186,5 +187,86 @@ describe("GitHub repository integration", () => {
       sha: "commit-sha",
       force: false,
     });
+  });
+
+  it("reports a non-fast-forward ref rejection as a synchronization conflict", async () => {
+    const repository = new GitHubRepository(address, "token", async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: 1 });
+      }
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ object: { sha: "parent-sha" } });
+      }
+      if (url.endsWith("/git/commits/parent-sha")) {
+        return jsonResponse({ tree: { sha: "parent-tree" } });
+      }
+      if (url.endsWith("/git/blobs")) {
+        return jsonResponse({ sha: "blob-sha" });
+      }
+      if (url.endsWith("/git/trees")) {
+        return jsonResponse({ sha: "tree-sha" });
+      }
+      if (url.endsWith("/git/commits")) {
+        return jsonResponse({ sha: "commit-sha", tree: { sha: "tree-sha" } });
+      }
+      if (url.endsWith("/git/refs/heads/main")) {
+        return jsonResponse({ message: "Update is not a fast forward" }, 422);
+      }
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+    const context = await createEncryptionContext("passphrase for repository tests");
+
+    await expect(
+      repository.commitDatabase(
+        createDatabaseSnapshot("UTC"),
+        context,
+        "parent-sha",
+        {},
+        "weekly update",
+      ),
+    ).rejects.toMatchObject({
+      name: "GitHubConflictError",
+      message: expect.stringContaining("not a fast forward"),
+    });
+  });
+
+  it("does not misclassify unrelated GitHub validation errors as branch races", async () => {
+    const repository = new GitHubRepository(address, "token", async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: 1 });
+      }
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ object: { sha: "parent-sha" } });
+      }
+      if (url.endsWith("/git/commits/parent-sha")) {
+        return jsonResponse({ tree: { sha: "parent-tree" } });
+      }
+      if (url.endsWith("/git/blobs")) {
+        return jsonResponse({ sha: "blob-sha" });
+      }
+      if (url.endsWith("/git/trees")) {
+        return jsonResponse({ sha: "tree-sha" });
+      }
+      if (url.endsWith("/git/commits")) {
+        return jsonResponse({ sha: "commit-sha", tree: { sha: "tree-sha" } });
+      }
+      if (url.endsWith("/git/refs/heads/main")) {
+        return jsonResponse({ message: "Protected branch update denied" }, 422);
+      }
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+    const context = await createEncryptionContext("passphrase for repository tests");
+
+    await expect(
+      repository.commitDatabase(
+        createDatabaseSnapshot("UTC"),
+        context,
+        "parent-sha",
+        {},
+        "weekly update",
+      ),
+    ).rejects.toBeInstanceOf(GitHubApiError);
   });
 });

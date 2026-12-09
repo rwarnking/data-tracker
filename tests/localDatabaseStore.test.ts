@@ -109,7 +109,15 @@ describe("local database store", () => {
       type: "timestamp",
       label: "Medication",
     });
-    const localEvent = await store.trackNow(tracker.id);
+    const originalEvent = await store.trackNow(tracker.id);
+    if (originalEvent.type !== "timestamp") {
+      throw new Error("Expected timestamp event.");
+    }
+    await store.editEvent(originalEvent.id, {
+      type: "timestamp",
+      timestamp: "2026-12-01T07:30:00.000Z",
+    });
+    const localEvent = store.state.value!.events[0].event;
     if (localEvent.type !== "timestamp") {
       throw new Error("Expected timestamp event.");
     }
@@ -176,5 +184,46 @@ describe("local database store", () => {
     await store.markEventsCommitted(committedSnapshot);
 
     expect(store.state.value?.events[0]).toMatchObject({ status: "pending" });
+  });
+
+  it("reports deleted-event resurrection instead of silently restoring remote data", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    const tracker = await store.addTracker({
+      type: "timestamp",
+      label: "Medication",
+    });
+    const event = await store.trackNow(tracker.id);
+    await store.deleteEvent(event.id);
+
+    await expect(
+      store.mergeRemoteSnapshot(createDatabaseSnapshot("UTC", [tracker], [event])),
+    ).rejects.toThrow(/deleted locally but exists remotely/i);
+    expect(store.state.value?.events).toEqual([]);
+    const activity = store.state.value?.activity ?? [];
+    expect(activity[activity.length - 1]).toMatchObject({
+      action: "deleted",
+      event: { id: event.id },
+    });
+  });
+
+  it("reports a missing committed event without changing the local snapshot", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    const tracker = await store.addTracker({
+      type: "timestamp",
+      label: "Medication",
+    });
+    const event = createTimestampEvent(tracker.id, "2026-12-01T07:00:00Z");
+    await store.addEvent(event);
+    await store.markEventsCommitted([event]);
+    const before = structuredClone(store.state.value);
+
+    await expect(
+      store.mergeRemoteSnapshot(createDatabaseSnapshot("UTC", [tracker], [])),
+    ).rejects.toThrow(/committed event .* is missing remotely/i);
+    expect(store.state.value).toEqual(before);
   });
 });
