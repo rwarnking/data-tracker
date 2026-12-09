@@ -382,9 +382,17 @@ function downloadSvg(): void {
             <p class="muted">Each day is shown in {{ timezone }} time.</p>
           </div>
           <div class="month-navigation" aria-label="Heatmap month navigation">
-            <button type="button" aria-label="Previous month" @click="changeMonth(-1)">‹</button>
+            <button type="button" aria-label="Previous month" @click="changeMonth(-1)">
+              <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+                <path d="m14 6-6 6 6 6" />
+              </svg>
+            </button>
             <h3 aria-live="polite">{{ visibleMonthLabel }}</h3>
-            <button type="button" aria-label="Next month" @click="changeMonth(1)">›</button>
+            <button type="button" aria-label="Next month" @click="changeMonth(1)">
+              <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+                <path d="m10 6 6 6-6 6" />
+              </svg>
+            </button>
           </div>
         </header>
 

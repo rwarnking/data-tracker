@@ -42,15 +42,16 @@ Start the app with `npm run dev`, then open the local URL shown in the terminal.
 Create a tracker and record events from the Tracking view; use History to review
 or edit pending events. Analysis shows a tracker’s monthly heatmap and aggregated
 bar chart, with selectable dates and underlying events. Settings lets you change
-the timezone and connect a GitHub repository with a fine-grained token and
-encryption passphrase. The
-token needs Contents read/write access to that repository. The repository must
-be empty for a new database, or contain an existing database
+the timezone, choose between Local only and configured GitHub databases, and add
+another repository with a fine-grained token and encryption passphrase. Each
+GitHub repository is a separate database; adding one does not replace Local only.
+The token needs Contents read/write access to that repository. The repository
+must be empty for a new database, or contain an existing database
 at `main/database.enc`. Use **Commit now** to publish pending changes; a weekly
 commit is attempted automatically while the app is open, with manual commits
 also available. Branch races are refreshed and retried once; failed commits
-remain pending and are retried after two hours while the app stays open. Remembering a
-token or passphrase is optional and stores it in the browser profile.
+remain pending and are retried after two hours while the app stays open.
+Remembering a token or passphrase is optional and stores it in the browser profile.
 Settings also provides guarded data export and preview-based import. The
 application shell can be reopened offline after its first successful load;
 GitHub operations still require a network connection.

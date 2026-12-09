@@ -59,6 +59,7 @@ const createDialogOpen = ref(false);
 const eventDialogOpen = ref(false);
 const settingsOpen = ref(false);
 const settingsError = ref("");
+const databaseSelectionError = ref("");
 const encryptionError = ref("");
 const encryptionNotice = ref("");
 const encryptionPassphrase = ref("");
@@ -92,6 +93,14 @@ const activeDatabaseConfiguration = computed(() =>
   configuration.value.databases.find(
     (database) => database.id === configuration.value.activeDatabaseId,
   ),
+);
+const hasModalOpen = computed(
+  () =>
+    createDialogOpen.value ||
+    eventDialogOpen.value ||
+    settingsOpen.value ||
+    importDialogOpen.value ||
+    Boolean(qrImage.value),
 );
 const pendingEventIds = computed(
   () =>
@@ -143,6 +152,14 @@ watch(
   [weeklyCommitDue, remoteConnectionReady, loading, connectionBusy],
   () => maybeCommitWeekly(),
 );
+watch(
+  hasModalOpen,
+  (open) => {
+    document.documentElement.classList.toggle("modal-open", open);
+    document.body.classList.toggle("modal-open", open);
+  },
+  { immediate: true },
+);
 
 onMounted(async () => {
   try {
@@ -174,6 +191,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  document.documentElement.classList.remove("modal-open");
+  document.body.classList.remove("modal-open");
   if (weeklyDueTimer !== undefined) {
     window.clearInterval(weeklyDueTimer);
   }
@@ -192,12 +211,25 @@ function selectDatabaseFromEvent(event: globalThis.Event): void {
 
 function prepareNewDatabase(): void {
   closeQrCode();
+  databaseSelectionError.value = "";
+  connectionError.value = "";
+  encryptionError.value = "";
+  encryptionNotice.value = "";
   connectionUrl.value = "";
   connectionToken.value = "";
   rememberToken.value = false;
   encryptionPassphrase.value = "";
   generatedPassphrase.value = "";
-  connectionError.value = "";
+  rememberEncryptionKey.value = false;
+  showPassphrase.value = false;
+  storedEncryptionKeyAvailable.value = false;
+}
+
+function addGitHubDatabase(): void {
+  prepareNewDatabase();
+  document
+    .getElementById("github-settings-title")
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function updateStoredEncryptionKeyStatus(): void {
@@ -396,7 +428,11 @@ async function selectDatabase(databaseId: string): Promise<void> {
   ) {
     return;
   }
-  appError.value = "";
+  if (settingsOpen.value) {
+    databaseSelectionError.value = "";
+  } else {
+    appError.value = "";
+  }
   notice.value = "";
   connectionBusy.value = true;
   loading.value = true;
@@ -423,7 +459,12 @@ async function selectDatabase(databaseId: string): Promise<void> {
       await refreshConfiguredDatabase(database, targetStore);
     }
   } catch (error) {
-    appError.value = getErrorMessage(error);
+    const message = getErrorMessage(error);
+    if (settingsOpen.value) {
+      databaseSelectionError.value = message;
+    } else {
+      appError.value = message;
+    }
   } finally {
     loading.value = false;
     connectionBusy.value = false;
@@ -579,6 +620,7 @@ function openSettings(): void {
   appError.value = "";
   notice.value = "";
   settingsError.value = "";
+  databaseSelectionError.value = "";
   encryptionError.value = "";
   encryptionNotice.value = "";
   encryptionPassphrase.value = "";
@@ -785,7 +827,8 @@ async function handleTimerAction(
   trackerId: string,
   action: "start" | "pause" | "resume" | "stop",
 ): Promise<void> {
-  await runSafely(async () => {
+  appError.value = "";
+  try {
     if (action === "start") {
       await store.value.startTimer(trackerId);
     } else if (action === "pause") {
@@ -795,11 +838,9 @@ async function handleTimerAction(
     } else {
       await store.value.stopTimer(trackerId);
     }
-    notice.value =
-      action === "stop"
-        ? "Timer stopped. Event saved locally and pending sync."
-        : "Timer state saved locally.";
-  });
+  } catch (error) {
+    appError.value = getErrorMessage(error);
+  }
 }
 
 async function saveCreatedEvent(event: Event): Promise<void> {
@@ -1031,33 +1072,6 @@ function getErrorMessage(error: unknown): string {
             </p>
           </div>
           <div class="page-actions">
-            <label class="database-switcher">
-              <span>Database</span>
-              <select
-                :value="configuration.activeDatabaseId"
-                aria-label="Select database"
-                :disabled="connectionBusy"
-                @change="selectDatabaseFromEvent"
-              >
-                <option value="local-database">Local only</option>
-                <option
-                  v-for="database in configuration.databases"
-                  :key="database.id"
-                  :value="database.id"
-                >
-                  {{ database.name }}
-                </option>
-              </select>
-            </label>
-            <button
-              v-if="!activeDatabaseConfiguration"
-              class="button button-quiet"
-              type="button"
-              :disabled="connectionBusy"
-              @click="openSettings"
-            >
-              Add GitHub database
-            </button>
             <button
               v-if="activeView === 'tracking'"
               class="button button-primary desktop-add"
@@ -1147,7 +1161,9 @@ function getErrorMessage(error: unknown): string {
       :disabled="connectionBusy"
       @click="openCreateDialog"
     >
-      +
+      <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
     </button>
 
     <TrackerCreateDialog
@@ -1197,6 +1213,49 @@ function getErrorMessage(error: unknown): string {
             ×
           </button>
         </header>
+        <section class="database-settings" aria-labelledby="database-settings-title">
+          <div class="encryption-heading">
+            <div>
+              <p class="eyebrow">Data sources</p>
+              <h3 id="database-settings-title">Databases</h3>
+            </div>
+            <span class="key-status">
+              {{ activeDatabaseConfiguration ? "GitHub database" : "Local only" }}
+            </span>
+          </div>
+          <label class="database-switcher">
+            <span>Database to use</span>
+            <select
+              :value="configuration.activeDatabaseId"
+              aria-label="Select database"
+              :disabled="connectionBusy"
+              @change="selectDatabaseFromEvent"
+            >
+              <option value="local-database">Local only</option>
+              <option
+                v-for="database in configuration.databases"
+                :key="database.id"
+                :value="database.id"
+              >
+                {{ database.name }} ({{ database.owner }}/{{ database.repository }})
+              </option>
+            </select>
+          </label>
+          <p class="helper-text">
+            Choose which database to use. Each GitHub repository is separate from Local only and keeps its own trackers and events.
+          </p>
+          <p v-if="databaseSelectionError" class="form-error" role="alert">
+            {{ databaseSelectionError }}
+          </p>
+          <button
+            class="button button-quiet"
+            type="button"
+            :disabled="connectionBusy"
+            @click="addGitHubDatabase"
+          >
+            Add GitHub database
+          </button>
+        </section>
         <form class="form-stack settings-form" @submit.prevent="saveTimezone">
           <label>
             IANA timezone
@@ -1258,15 +1317,6 @@ function getErrorMessage(error: unknown): string {
               <p class="eyebrow">Encrypted remote storage</p>
               <h3 id="github-settings-title">GitHub database</h3>
             </div>
-            <button
-              v-if="activeDatabaseConfiguration"
-              class="text-button"
-              type="button"
-              :disabled="connectionBusy"
-              @click="prepareNewDatabase"
-            >
-              Add another
-            </button>
           </div>
           <label>
             GitHub repository URL
@@ -1293,6 +1343,9 @@ function getErrorMessage(error: unknown): string {
           </label>
           <p class="helper-text">
             Use a fine-grained token with Contents read/write access to this repository. Remembered credentials are readable by anyone with access to this browser profile; neither is uploaded to GitHub.
+          </p>
+          <p class="helper-text">
+            Connect a repository to add it to the database choices above. Adding one does not replace Local only.
           </p>
           <div class="qr-actions">
             <button

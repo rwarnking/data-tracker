@@ -23,8 +23,13 @@
   box-sizing: border-box;
 }
 
+html.modal-open,
+body.modal-open {
+  overflow: hidden;
+}
+
 body {
-  min-width: 320px;
+  min-width: 280px;
   min-height: 100vh;
   margin: 0;
   background:
@@ -682,6 +687,7 @@ input::placeholder {
   align-items: center;
   justify-content: center;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 24px;
   background: rgba(4, 8, 13, 0.76);
   backdrop-filter: blur(7px);
@@ -705,6 +711,14 @@ input::placeholder {
 .settings-panel {
   width: min(100%, 480px);
   max-height: min(90vh, 820px);
+}
+
+.database-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .transfer-settings {
@@ -1332,6 +1346,9 @@ input::placeholder {
 .month-navigation button {
   width: 32px;
   height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-raised);
@@ -1339,6 +1356,20 @@ input::placeholder {
   cursor: pointer;
   font-size: 20px;
   line-height: 1;
+}
+
+.month-navigation button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.month-navigation button path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
 }
 
 .heatmap-weekdays,
@@ -1664,11 +1695,21 @@ input::placeholder {
 
   .page-heading {
     align-items: flex-start;
+    flex-direction: column;
     margin-bottom: 24px;
   }
 
   .page-actions {
-    min-width: 135px;
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .database-switcher,
+  .weekly-due {
+    grid-column: 1 / -1;
   }
 
   .page-heading h1 {
@@ -1797,6 +1838,19 @@ input::placeholder {
     line-height: 1;
   }
 
+  .floating-add svg {
+    display: block;
+    width: 24px;
+    height: 24px;
+  }
+
+  .floating-add path {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-width: 2.5;
+  }
+
   .modal-backdrop {
     align-items: flex-end;
     padding: 0;
@@ -1823,7 +1877,14 @@ input::placeholder {
   }
 
   .app-footer {
+    flex-wrap: wrap;
     padding: 15px;
+  }
+}
+
+@media (min-width: 681px) {
+  html {
+    scrollbar-gutter: stable;
   }
 }
 
@@ -1849,5 +1910,27 @@ input::placeholder {
 
   .status-pill {
     font-size: 9px;
+  }
+}
+
+@media (max-width: 320px) {
+  .topbar {
+    gap: 6px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .primary-nav button {
+    padding: 0 4px;
+    font-size: 9px;
+  }
+
+  .main-content {
+    width: calc(100% - 24px);
+  }
+
+  .modal-panel {
+    padding-right: 14px;
+    padding-left: 14px;
   }
 }
