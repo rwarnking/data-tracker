@@ -1,30 +1,47 @@
 # Daymark — Personal Data Tracker
 
-**Version: v0.3.0a**
+[![CI](https://img.shields.io/github/actions/workflow/status/rwarnking/data-tracker/ci.yml?label=CI&logo=github&style=for-the-badge)](https://github.com/rwarnking/data-tracker/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/rwarnking/data-tracker?label=Latest%20release&style=for-the-badge)](https://github.com/rwarnking/data-tracker/releases/latest)
+[![License](https://img.shields.io/github/license/rwarnking/data-tracker?style=for-the-badge)](LICENSE)
 
-Daymark is a privacy-oriented personal tracker. It runs in the browser and
+## Table of Contents
+
+- [Description](#description)
+- [Features](#features)
+- [Usage](#usage)
+- [Development](#development)
+  - [Dependencies](#dependencies)
+- [License](#license)
+
+## Description
+
+Daymark is a privacy-oriented personal tracker that runs in the browser and
 stores its working copy locally, with no application server.
 
 ## Features
 
 - Create timestamp, timerange, and numeric trackers.
-- Record events now or manually, pause/resume timer sessions, and review local
-  event history.
-- Store the working copy in browser IndexedDB and continue working offline.
-- Set an IANA timezone for interpreting and displaying dates.
-- Encrypt database exports with browser-native AES-256-GCM and PBKDF2
-  passphrase derivation.
-- Optionally remember an encryption passphrase in this browser profile.
+- Record events now or manually, pause/resume timers, and review event history.
+- Store data in browser IndexedDB and work offline.
+- Set an IANA timezone.
+- Encrypt database exports with browser-native AES-256-GCM and PBKDF2.
 
-The encrypted database format protects exported metadata and per-tracker files.
-The local IndexedDB working copy is **not encrypted**. A remembered passphrase
-is stored in browser LocalStorage and is accessible to someone with access to
-that browser profile. GitHub synchronization and analysis visualizations are
-not implemented yet.
+The local IndexedDB working copy is **not encrypted**. GitHub synchronization
+and analysis visualizations are not implemented yet.
+
+## Usage
+
+Start the app with `npm run dev`, then open the local URL shown in the terminal.
+Create a tracker and record events from the Tracking view; use History to review
+or edit pending events. Settings lets you change the timezone and manage an
+optional encryption passphrase.
 
 ## Development
 
-Requires Node.js 20 or later.
+### Dependencies
+
+- Node.js 20 or later
+- npm
 
 ```sh
 npm ci
@@ -32,12 +49,6 @@ npm run dev
 npm test
 npm run build
 ```
-
-## Documentation
-
-- [Project specification](docs/specification.md)
-- [Contributing](docs/CONTRIBUTING.md)
-- [v0.3.0a changelog](changelog/v0.3.0a.md)
 
 ## License
 

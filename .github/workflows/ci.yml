@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linter:
+    name: Lint
+    uses: ./.github/workflows/linter.yml
+    permissions:
+      contents: read
+      statuses: write
+
+  tests:
+    name: Tests and build
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [linter, tests]
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+  release:
+    name: Create major release
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Major')
+    needs: [linter, tests]
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write

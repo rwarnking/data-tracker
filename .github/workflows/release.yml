@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    name: Build and publish major alpha release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine next major tag and changelog
+        id: previoustag
+        shell: bash
+        run: |
+          previous_tag="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+a?$' | head -n 1 || true)"
+          previous_major=0
+          if [[ -n "$previous_tag" ]]; then
+            previous_major="${previous_tag#v}"
+            previous_major="${previous_major%%.*}"
+            if ! [[ "$previous_major" =~ ^[0-9]+$ ]]; then
+              echo "::error::Could not parse previous release tag: $previous_tag"
+              exit 1
+            fi
+          fi
+
+          tag="v$((previous_major + 1)).0.0a"
+          changelog="changelogs/${tag}.md"
+          if [[ ! -s "$changelog" ]]; then
+            echo "::error::Missing release changelog: $changelog"
+            exit 1
+          fi
+
+          if git rev-parse --verify --quiet "refs/tags/$tag"; then
+            echo "::error::Release tag already exists: $tag"
+            exit 1
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static site
+        run: npm run build
+
+      - name: Package static site
+        env:
+          RELEASE_TAG: ${{ steps.previoustag.outputs.tag }}
+        run: zip -r "daymark-${RELEASE_TAG}-web.zip" dist
+
+      - name: Create and push release tag
+        env:
+          RELEASE_TAG: ${{ steps.previoustag.outputs.tag }}
+        run: |
+          git tag -a "$RELEASE_TAG" -m "Daymark ${RELEASE_TAG}"
+          git push origin "$RELEASE_TAG"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.previoustag.outputs.tag }}
+          name: Daymark ${{ steps.previoustag.outputs.tag }}
+          body_path: changelogs/${{ steps.previoustag.outputs.tag }}.md
+          files: daymark-${{ steps.previoustag.outputs.tag }}-web.zip
+          fail_on_unmatched_files: true

@@ -18,6 +18,13 @@ changes focused, add tests for new behavior, and ensure the CI checks pass.
 
 Use concise imperative commit subjects, such as `Fix timer pause handling`.
 
+## Releases
+
+A commit pushed to `main` whose subject starts with `Major` creates the next
+major alpha release after lint and tests pass. Add release notes at
+`changelogs/v<major>.0.0a.md`; the release includes a ZIP of the built static
+site.
+
 ## Project conduct
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
