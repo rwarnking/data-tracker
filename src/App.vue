@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import QRCode from "qrcode";
 import AnalysisView from "./components/AnalysisView.vue";
 import ImportDialog from "./components/ImportDialog.vue";
@@ -20,6 +20,7 @@ import {
 import { toDatabaseSnapshot } from "./types/localDatabase";
 import { synchronizeDatabase } from "./services/synchronization";
 import { createDataExport } from "./services/dataTransfer";
+import { WeeklyCommitScheduler } from "./services/weeklyCommit";
 import type {
   GitHubConfigurationState,
   GitHubDatabaseConfiguration,
@@ -48,6 +49,7 @@ const store = shallowRef(
   new LocalDatabaseStore(new IndexedDbLocalDatabaseStorage()),
 );
 const encryptionKeyStorage = new LocalStorageEncryptionKeyStorage();
+const weeklyCommitScheduler = new WeeklyCommitScheduler();
 const state = computed(() => store.value.state.value);
 const activeView = ref<View>("tracking");
 const loading = ref(true);
@@ -137,6 +139,11 @@ const pageTitle = computed(() => {
   return "Your trackers";
 });
 
+watch(
+  [weeklyCommitDue, remoteConnectionReady, loading, connectionBusy],
+  () => maybeCommitWeekly(),
+);
+
 onMounted(async () => {
   try {
     configuration.value = configurationStorage.load();
@@ -161,7 +168,9 @@ onMounted(async () => {
   }
   weeklyDueTimer = window.setInterval(() => {
     now.value = Date.now();
+    maybeCommitWeekly();
   }, 60_000);
+  maybeCommitWeekly();
 });
 
 onUnmounted(() => {
@@ -436,6 +445,9 @@ async function commitNow(): Promise<void> {
     return;
   }
 
+  if (weeklyCommitDue.value) {
+    weeklyCommitScheduler.recordAttempt(Date.now());
+  }
   connectionBusy.value = true;
   try {
     const repository = new GitHubRepository(database, activeToken.value);
@@ -475,6 +487,21 @@ async function commitNow(): Promise<void> {
   } finally {
     connectionBusy.value = false;
   }
+}
+
+function maybeCommitWeekly(): void {
+  const attemptAt = Date.now();
+  if (!weeklyCommitScheduler.shouldAttempt({
+    due: weeklyCommitDue.value,
+    connectionReady: remoteConnectionReady.value,
+    loading: loading.value,
+    busy: connectionBusy.value,
+    now: attemptAt,
+  })) {
+    return;
+  }
+  weeklyCommitScheduler.recordAttempt(attemptAt);
+  void commitNow();
 }
 
 function saveRemoteBaseline(
@@ -1050,7 +1077,13 @@ function getErrorMessage(error: unknown): string {
               {{ connectionBusy ? "Working…" : "Commit now" }}
             </button>
             <p v-if="weeklyCommitDue" class="weekly-due" role="status">
-              Weekly commit is due.
+              {{
+                connectionBusy
+                  ? "Weekly commit is running."
+                  : remoteConnectionReady
+                    ? "Weekly commit is due."
+                    : "Weekly commit is due; reconnect to sync."
+              }}
             </p>
           </div>
         </header>

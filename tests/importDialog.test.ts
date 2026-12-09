@@ -4,6 +4,7 @@ import { createApp, nextTick } from "vue";
 import { afterEach, describe, expect, it } from "vitest";
 import ImportDialog from "../src/components/ImportDialog.vue";
 import type { Event as TrackerEvent } from "../src/types/event";
+import type { LocalEventRecord } from "../src/types/localDatabase";
 import type { Tracker } from "../src/types/tracker";
 
 const tracker: Tracker = {
@@ -18,13 +19,14 @@ const mountedApps: Array<{ app: ReturnType<typeof createApp>; root: HTMLElement 
 function mountImportDialog(
   trackers: readonly Tracker[],
   onApply: (trackers: Tracker[], events: TrackerEvent[]) => void,
+  events: readonly LocalEventRecord[] = [],
 ): HTMLElement {
   const root = document.createElement("div");
   document.body.append(root);
   const app = createApp(ImportDialog, {
     open: true,
     trackers,
-    events: [],
+    events,
     saveError: "",
     saving: false,
     onApply,
@@ -54,7 +56,10 @@ describe("import dialog", () => {
     await nextTick();
 
     const input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Import content"]')!;
-    input.value = "Medication 2026-12-01T08:00:00Z";
+    input.value = [
+      "Medication 2026-12-01T08:00:00Z",
+      "Medication 2026-12-01T08:00:00Z",
+    ].join("\n");
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await nextTick();
     root.querySelector<HTMLButtonElement>(".import-panel button.button-quiet")?.click();
@@ -67,18 +72,22 @@ describe("import dialog", () => {
     mapping.dispatchEvent(new Event("change", { bubbles: true }));
     await nextTick();
 
+    expect(
+      Array.from(root.querySelectorAll(".import-row-message"))[1]?.textContent,
+    ).toContain("Possible duplicate");
     const apply = Array.from(root.querySelectorAll<HTMLButtonElement>("button"))
       .find((button) => button.textContent?.includes("Import as pending"));
     expect(apply?.disabled).toBe(false);
     apply?.click();
 
     expect(imported?.trackers).toEqual([]);
-    expect(imported?.events).toHaveLength(1);
+    expect(imported?.events).toHaveLength(2);
     expect(imported?.events[0]).toMatchObject({
       trackerId: tracker.id,
       type: "timestamp",
       timestamp: "2026-12-01T08:00:00.000Z",
     });
+    expect(imported?.events[0].id).not.toBe(imported?.events[1].id);
   });
 
   it("does not offer an occupied conflicting tracker ID as an import option", async () => {
@@ -105,5 +114,43 @@ describe("import dialog", () => {
     )!;
     expect(Array.from(mapping.options).some((option) => option.value === "__import__"))
       .toBe(false);
+  });
+
+  it("shows incoming and existing contents for JSON event ID conflicts", async () => {
+    const incoming: TrackerEvent = {
+      id: "event-1",
+      trackerId: tracker.id,
+      revision: 1,
+      type: "timestamp",
+      timestamp: "2026-12-01T08:00:00.000Z",
+    };
+    const existing: TrackerEvent = {
+      ...incoming,
+      timestamp: "2026-12-01T09:00:00.000Z",
+    };
+    const document = {
+      format: "daymark-export",
+      formatVersion: 1,
+      exportedAt: "2026-12-02T00:00:00.000Z",
+      timezone: "UTC",
+      remoteStatus: "not-configured",
+      complete: true,
+      trackers: [{ ...tracker, events: [{ ...incoming, trackerLabel: tracker.label, syncStatus: "pending" }] }],
+    };
+    const root = mountImportDialog([tracker], () => {}, [
+      { event: existing, status: "committed" },
+    ]);
+    const input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Import content"]')!;
+    input.value = JSON.stringify(document);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    root.querySelector<HTMLButtonElement>(".import-panel button.button-quiet")?.click();
+    await nextTick();
+
+    const conflict = root.querySelector(".import-event-conflict")?.textContent ?? "";
+    expect(conflict).toContain("2026-12-01T08:00:00.000Z");
+    expect(conflict).toContain("2026-12-01T09:00:00.000Z");
+    expect(conflict).toContain("Existing local event");
+    expect(conflict).toContain("committed");
   });
 });

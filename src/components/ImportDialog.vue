@@ -31,6 +31,9 @@ interface JsonEventChoice extends JsonImportEvent {
   action: JsonEventAction;
   note: string;
   conflict: boolean;
+  conflictingEvent?: Event;
+  conflictingEventStatus?: "pending" | "committed";
+  conflictingEventSource?: string;
 }
 
 interface TextTrackerMapping {
@@ -75,8 +78,8 @@ watch(
   },
 );
 
-const localEventById = computed(
-  () => new Map(props.events.map(({ event }) => [event.id, event])),
+const localEventRecordById = computed(
+  () => new Map(props.events.map((record) => [record.event.id, record])),
 );
 const validPlainRows = computed(() =>
   plainRows.value.filter((row) => !row.issue && row.type && row.label),
@@ -175,7 +178,8 @@ function createPreview(): void {
 
       const seenIncoming = new Map<string, Event>();
       jsonEventChoices.value = draft.events.map((item) => {
-        const local = localEventById.value.get(item.event.id);
+        const localRecord = localEventRecordById.value.get(item.event.id);
+        const local = localRecord?.event;
         const previouslyImported = seenIncoming.get(item.event.id);
         seenIncoming.set(item.event.id, item.event);
         if (local && sameEvent(local, item.event)) {
@@ -200,6 +204,12 @@ function createPreview(): void {
             action: "unresolved",
             note: "This event ID has different contents.",
             conflict: true,
+            conflictingEvent: local ?? previouslyImported,
+            conflictingEventStatus: localRecord?.status ??
+              draft.events.find((event) => event.event === previouslyImported)?.syncStatus,
+            conflictingEventSource: local
+              ? "Existing local event"
+              : "Earlier imported event",
           };
         }
         return { ...item, action: "add", note: "", conflict: false };
@@ -271,22 +281,80 @@ function getPlainRowMessage(row: PlainTextEventDraft): string {
 }
 
 function isPossibleDuplicate(row: PlainTextEventDraft, trackerId: string): boolean {
-  return props.events.some(({ event }) => {
-    if (event.trackerId !== trackerId || event.type !== row.type) {
-      return false;
-    }
-    if (event.type === "timestamp") {
-      return event.timestamp === row.timestamp;
-    }
-    if (event.type === "numeric") {
-      return event.timestamp === row.timestamp && event.value === row.value;
-    }
-    return (
-      event.segments.length === 1 &&
-      event.segments[0].start === row.start &&
-      event.segments[0].end === row.end
-    );
-  });
+  if (props.events.some(({ event }) =>
+    event.trackerId === trackerId && matchesPlainTextEvent(row, event),
+  )) {
+    return true;
+  }
+
+  const rowIndex = plainRows.value.indexOf(row);
+  const target = getPlainTargetIdentity(row.label);
+  return validPlainRows.value.some((candidate) =>
+    plainRows.value.indexOf(candidate) < rowIndex &&
+    getPlainTargetIdentity(candidate.label) === target &&
+    matchesPlainTextDraft(row, candidate),
+  );
+}
+
+function getPlainTargetIdentity(label: string): string {
+  const mapping = getPlainMapping(label);
+  if (!mapping) {
+    return "";
+  }
+  return mapping.targetId === "__create__"
+    ? `new:${label}`
+    : mapping.targetId;
+}
+
+function matchesPlainTextEvent(
+  row: PlainTextEventDraft,
+  event: Event,
+): boolean {
+  if (event.type !== row.type) {
+    return false;
+  }
+  if (event.type === "timestamp") {
+    return event.timestamp === row.timestamp;
+  }
+  if (event.type === "numeric") {
+    return event.timestamp === row.timestamp && event.value === row.value;
+  }
+  return (
+    event.segments.length === 1 &&
+    event.segments[0].start === row.start &&
+    event.segments[0].end === row.end
+  );
+}
+
+function matchesPlainTextDraft(
+  left: PlainTextEventDraft,
+  right: PlainTextEventDraft,
+): boolean {
+  if (left.type !== right.type) {
+    return false;
+  }
+  if (left.type === "timestamp") {
+    return left.timestamp === right.timestamp;
+  }
+  if (left.type === "numeric") {
+    return left.timestamp === right.timestamp && left.value === right.value;
+  }
+  return left.start === right.start && left.end === right.end;
+}
+
+function formatEventContents(event: Event | undefined): string {
+  if (!event) {
+    return "Event details unavailable.";
+  }
+  if (event.type === "timestamp") {
+    return event.timestamp;
+  }
+  if (event.type === "numeric") {
+    return `${event.value} at ${event.timestamp}`;
+  }
+  return event.segments
+    .map((segment) => `${segment.start} – ${segment.end}`)
+    .join("; ");
 }
 
 function countJsonActions(action: JsonEventAction): number {
@@ -519,6 +587,22 @@ function errorMessage(error: unknown): string {
                 {{ choice.trackerLabel }} · {{ choice.event.type }} · {{ choice.event.id }}
                 <small>{{ choice.note || `Revision ${choice.event.revision}; source status ${choice.syncStatus}.` }}</small>
               </span>
+              <div v-if="choice.conflict" class="import-event-conflict">
+                <p>
+                  <strong>Incoming, revision {{ choice.event.revision }}:</strong>
+                  {{ formatEventContents(choice.event) }}
+                </p>
+                <p>
+                  <strong>
+                    {{ choice.conflictingEventSource }}, revision
+                    {{ choice.conflictingEvent?.revision }}
+                    <template v-if="choice.conflictingEventStatus">
+                      ({{ choice.conflictingEventStatus }})
+                    </template>:
+                  </strong>
+                  {{ formatEventContents(choice.conflictingEvent) }}
+                </p>
+              </div>
               <select
                 v-if="choice.conflict"
                 v-model="choice.action"
