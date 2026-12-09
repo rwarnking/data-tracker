@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import AnalysisView from "./components/AnalysisView.vue";
 import EventDialog from "./components/EventDialog.vue";
 import EventHistory from "./components/EventHistory.vue";
 import TrackerCard from "./components/TrackerCard.vue";
@@ -915,11 +916,12 @@ function getErrorMessage(error: unknown): string {
           @delete="deleteEvent"
         />
 
-        <section v-else class="empty-card analysis-placeholder">
-          <span class="empty-icon">◌</span>
-          <h2>Your patterns will appear here</h2>
-          <p class="muted">Analysis and visualizations are planned for a later phase.</p>
-        </section>
+        <AnalysisView
+          v-else
+          :trackers="state.trackers"
+          :events="state.events.map((record) => record.event)"
+          :timezone="state.timezone"
+        />
       </template>
     </main>
 

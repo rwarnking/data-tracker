@@ -22,6 +22,7 @@ stores its working copy locally, with no application server.
 
 - Create timestamp, timerange, and numeric trackers.
 - Record events now or manually, pause/resume timers, and review event history.
+- Analyze local data with timezone-aware monthly heatmaps and day, week, month, or custom-range bar charts.
 - Store data in browser IndexedDB and work offline.
 - Set an IANA timezone.
 - Encrypt GitHub database files with browser-native AES-256-GCM and PBKDF2.
@@ -36,8 +37,10 @@ GitHub repositories for you.
 
 Start the app with `npm run dev`, then open the local URL shown in the terminal.
 Create a tracker and record events from the Tracking view; use History to review
-or edit pending events. Settings lets you change the timezone and connect a
-GitHub repository with a fine-grained token and encryption passphrase. The
+or edit pending events. Analysis shows a tracker’s monthly heatmap and aggregated
+bar chart, with selectable dates and underlying events. Settings lets you change
+the timezone and connect a GitHub repository with a fine-grained token and
+encryption passphrase. The
 token needs Contents read/write access to that repository. The repository must
 be empty for a new database, or contain an existing database
 at `main/database.enc`. Use **Commit now** to publish pending changes; a weekly
