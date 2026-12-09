@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import QRCode from "qrcode";
 import AnalysisView from "./components/AnalysisView.vue";
+import ImportDialog from "./components/ImportDialog.vue";
 import EventDialog from "./components/EventDialog.vue";
 import EventHistory from "./components/EventHistory.vue";
 import TrackerCard from "./components/TrackerCard.vue";
@@ -17,6 +19,7 @@ import {
 } from "./services/githubRepository";
 import { toDatabaseSnapshot } from "./types/localDatabase";
 import { synchronizeDatabase } from "./services/synchronization";
+import { createDataExport } from "./services/dataTransfer";
 import type {
   GitHubConfigurationState,
   GitHubDatabaseConfiguration,
@@ -68,6 +71,15 @@ const connectionToken = ref("");
 const rememberToken = ref(false);
 const connectionError = ref("");
 const connectionBusy = ref(false);
+const qrImage = ref("");
+const qrTitle = ref("");
+const qrSensitive = ref(false);
+const qrError = ref("");
+const importDialogOpen = ref(false);
+const importError = ref("");
+const importSaving = ref(false);
+const exportBusy = ref(false);
+const exportError = ref("");
 const now = ref(Date.now());
 const selectedTracker = ref<Tracker | null>(null);
 const editingEvent = ref<Event | null>(null);
@@ -170,6 +182,7 @@ function selectDatabaseFromEvent(event: globalThis.Event): void {
 }
 
 function prepareNewDatabase(): void {
+  closeQrCode();
   connectionUrl.value = "";
   connectionToken.value = "";
   rememberToken.value = false;
@@ -228,6 +241,7 @@ async function connectDatabase(): Promise<void> {
     let committedTrackerIds: string[];
     let committedTimezone: string;
     let lastCommitAt = existing?.lastCommitAt;
+    let lastSyncedAt = existing?.lastSyncedAt;
 
     if (remote) {
       context = remote.context;
@@ -235,6 +249,7 @@ async function connectDatabase(): Promise<void> {
       trackerFileIds = remote.trackerFileIds;
       committedTrackerIds = remote.snapshot.trackers.map((tracker) => tracker.id);
       committedTimezone = remote.snapshot.timezone;
+      lastSyncedAt = new Date().toISOString();
       if (savedKey && savedKey.salt !== context.salt) {
         throw new Error(
           "The saved encryption key belongs to a different database key setup. Delete it before connecting.",
@@ -271,6 +286,7 @@ async function connectDatabase(): Promise<void> {
       committedTimezone = snapshot.timezone;
       await targetStore.markEventsCommitted(snapshot.events);
       lastCommitAt = new Date().toISOString();
+      lastSyncedAt = lastCommitAt;
     }
 
     if (shouldRememberKey) {
@@ -293,6 +309,7 @@ async function connectDatabase(): Promise<void> {
       committedTimezone,
       lastRemoteSha: remoteSha,
       ...(lastCommitAt ? { lastCommitAt } : {}),
+      ...(lastSyncedAt ? { lastSyncedAt } : {}),
       trackerFileIds,
       committedTrackerIds,
     };
@@ -312,7 +329,7 @@ async function connectDatabase(): Promise<void> {
     activeToken.value = token;
     storedEncryptionKeyAvailable.value =
       encryptionKeyStorage.get(address.id) !== null;
-    settingsOpen.value = false;
+    closeSettings();
     notice.value = remote
       ? "Connected to the encrypted GitHub database. Local pending changes were preserved."
       : "Encrypted database created in the empty repository.";
@@ -347,6 +364,7 @@ async function refreshConfiguredDatabase(
   const refreshedDatabase: GitHubDatabaseConfiguration = {
     ...database,
     lastRemoteSha: remote.commitSha,
+    lastSyncedAt: new Date().toISOString(),
     trackerFileIds: remote.trackerFileIds,
     committedTrackerIds: remote.snapshot.trackers.map((tracker) => tracker.id),
     committedTimezone: remote.snapshot.timezone,
@@ -438,6 +456,7 @@ async function commitNow(): Promise<void> {
       ...database,
       lastRemoteSha: result.commitSha,
       lastCommitAt: new Date().toISOString(),
+      lastSyncedAt: new Date().toISOString(),
       committedTimezone: result.snapshot.timezone,
       trackerFileIds: result.trackerFileIds,
       committedTrackerIds: result.snapshot.trackers.map((tracker) => tracker.id),
@@ -465,6 +484,7 @@ function saveRemoteBaseline(
   const updatedDatabase: GitHubDatabaseConfiguration = {
     ...database,
     lastRemoteSha: remote.commitSha,
+    lastSyncedAt: new Date().toISOString(),
     trackerFileIds: remote.trackerFileIds,
     committedTrackerIds: remote.snapshot.trackers.map((tracker) => tracker.id),
     committedTimezone: remote.snapshot.timezone,
@@ -528,6 +548,7 @@ function openCreateDialog(): void {
 }
 
 function openSettings(): void {
+  closeQrCode();
   appError.value = "";
   notice.value = "";
   settingsError.value = "";
@@ -550,6 +571,166 @@ function openSettings(): void {
     encryptionError.value = getErrorMessage(error);
   }
   settingsOpen.value = true;
+}
+
+function closeSettings(): void {
+  settingsOpen.value = false;
+  closeQrCode();
+}
+
+function openImportDialog(): void {
+  importError.value = "";
+  closeSettings();
+  importDialogOpen.value = true;
+}
+
+async function exportData(): Promise<void> {
+  exportError.value = "";
+  if (!window.confirm(
+    "This JSON export is unencrypted and contains sensitive personal data. Store it securely. Continue?",
+  )) {
+    return;
+  }
+
+  exportBusy.value = true;
+  try {
+    await store.value.flush();
+    const database = activeDatabaseConfiguration.value;
+    let remoteStatus: "available" | "unavailable" | "not-configured" | "omitted" =
+      "not-configured";
+    let remoteDetail: string | undefined;
+    let remoteSnapshot: RemoteDatabaseRead["snapshot"] | undefined;
+
+    if (database && !window.confirm(
+      "Try to include the latest GitHub data? Choose No to export the local working copy only.",
+    )) {
+      remoteStatus = "omitted";
+      remoteDetail = "Remote data was omitted at your request.";
+    } else if (
+      database &&
+      (!activeToken.value || !activeEncryptionContext.value)
+    ) {
+      remoteStatus = "unavailable";
+      remoteDetail = "The remote database is not unlocked on this device.";
+    } else if (database) {
+      const token = activeToken.value;
+      const context = activeEncryptionContext.value;
+      let remote: RemoteDatabaseRead | null = null;
+      try {
+        remote = await new GitHubRepository(database, token!)
+          .readDatabaseWithContext(context!);
+        if (!remote) {
+          throw new Error("The configured GitHub repository is empty.");
+        }
+      } catch (error) {
+        remoteStatus = "unavailable";
+        remoteDetail = `Could not read the latest remote data: ${getErrorMessage(error)}`;
+      }
+      if (remoteStatus !== "unavailable" && remote) {
+        remoteSnapshot = remote.snapshot;
+        remoteStatus = "available";
+        saveRemoteBaseline(database, remote);
+      }
+    }
+
+    const currentDatabase = activeDatabaseConfiguration.value;
+    const document = createDataExport(state.value!, {
+      remoteStatus,
+      remoteSnapshot,
+      remoteDetail,
+      lastSuccessfulSyncAt: currentDatabase?.lastSyncedAt ??
+        currentDatabase?.lastCommitAt,
+    });
+    const timestamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      `daymark-export-${timestamp}.json`,
+      JSON.stringify(document, null, 2),
+      "application/json;charset=utf-8",
+    );
+    notice.value = remoteStatus === "available"
+      ? "Plaintext JSON export downloaded with the latest remote data."
+      : remoteStatus === "omitted"
+        ? "Local-only JSON export downloaded as requested."
+        : "Local JSON export downloaded; remote data was not available.";
+  } catch (error) {
+    exportError.value = getErrorMessage(error);
+  } finally {
+    exportBusy.value = false;
+  }
+}
+
+async function applyImportedData(trackers: Tracker[], events: Event[]): Promise<void> {
+  if (importSaving.value) {
+    return;
+  }
+  importError.value = "";
+  importSaving.value = true;
+  try {
+    const result = await store.value.importData(trackers, events);
+    importDialogOpen.value = false;
+    notice.value =
+      `Imported ${result.eventsAdded} events and ${result.trackersAdded} trackers as pending local data.`;
+  } catch (error) {
+    importError.value = getErrorMessage(error);
+  } finally {
+    importSaving.value = false;
+  }
+}
+
+function downloadTextFile(fileName: string, content: string, contentType: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type: contentType }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+async function showRepositoryQr(): Promise<void> {
+  qrError.value = "";
+  try {
+    const repository = parseGitHubRepositoryUrl(connectionUrl.value);
+    await generateQrCode("Repository URL", repository.url, false);
+  } catch (error) {
+    qrError.value = getErrorMessage(error);
+  }
+}
+
+async function showTokenQr(): Promise<void> {
+  const token = connectionToken.value.trim();
+  if (!token) {
+    qrError.value = "Enter a GitHub access token before creating its QR code.";
+    return;
+  }
+  if (!window.confirm(
+    "This QR code contains your GitHub access token. Anyone who scans or photographs it can use that token. Continue?",
+  )) {
+    return;
+  }
+  await generateQrCode("GitHub access token", token, true);
+}
+
+async function generateQrCode(title: string, value: string, sensitive: boolean): Promise<void> {
+  qrError.value = "";
+  try {
+    qrImage.value = await QRCode.toDataURL(value, {
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 320,
+    });
+    qrTitle.value = title;
+    qrSensitive.value = sensitive;
+  } catch (error) {
+    qrError.value = `Could not create the QR code: ${getErrorMessage(error)}`;
+  }
+}
+
+function closeQrCode(): void {
+  qrImage.value = "";
+  qrTitle.value = "";
+  qrSensitive.value = false;
 }
 
 function closeEventDialog(): void {
@@ -632,7 +813,7 @@ async function saveTimezone(): Promise<void> {
   settingsError.value = "";
   try {
     await store.value.setTimezone(timezoneInput.value.trim());
-    settingsOpen.value = false;
+    closeSettings();
     notice.value = "Timezone preference saved locally.";
   } catch (error) {
     settingsError.value = getErrorMessage(error);
@@ -957,7 +1138,17 @@ function getErrorMessage(error: unknown): string {
       @edit="saveEventEdit"
     />
 
-    <div v-if="settingsOpen && state" class="modal-backdrop" @click.self="settingsOpen = false">
+    <ImportDialog
+      :open="importDialogOpen"
+      :trackers="state?.trackers ?? []"
+      :events="state?.events ?? []"
+      :save-error="importError"
+      :saving="importSaving"
+      @cancel="importDialogOpen = false"
+      @apply="applyImportedData"
+    />
+
+    <div v-if="settingsOpen && state" class="modal-backdrop" @click.self="closeSettings">
       <section
         class="modal-panel settings-panel"
         role="dialog"
@@ -969,7 +1160,7 @@ function getErrorMessage(error: unknown): string {
             <p class="eyebrow">Preferences</p>
             <h2 id="settings-title">Settings</h2>
           </div>
-          <button class="icon-button" type="button" aria-label="Close settings" @click="settingsOpen = false">
+          <button class="icon-button" type="button" aria-label="Close settings" @click="closeSettings">
             ×
           </button>
         </header>
@@ -988,7 +1179,7 @@ function getErrorMessage(error: unknown): string {
           </p>
           <p v-if="settingsError" class="form-error" role="alert">{{ settingsError }}</p>
           <footer class="modal-actions">
-            <button class="button button-quiet" type="button" @click="settingsOpen = false">Cancel</button>
+            <button class="button button-quiet" type="button" @click="closeSettings">Cancel</button>
             <button
               class="button button-primary"
               type="submit"
@@ -998,6 +1189,35 @@ function getErrorMessage(error: unknown): string {
             </button>
           </footer>
         </form>
+
+        <section class="transfer-settings" aria-labelledby="transfer-settings-title">
+          <div>
+            <p class="eyebrow">Data portability</p>
+            <h3 id="transfer-settings-title">Export or import</h3>
+          </div>
+          <p class="helper-text">
+            JSON exports are plaintext and include personal data. Import previews let you review and map records before saving.
+          </p>
+          <p v-if="exportError" class="form-error" role="alert">{{ exportError }}</p>
+          <div class="transfer-actions">
+            <button
+              class="button button-quiet"
+              type="button"
+              :disabled="exportBusy || connectionBusy"
+              @click="exportData"
+            >
+              {{ exportBusy ? "Preparing export…" : "Export JSON" }}
+            </button>
+            <button
+              class="button button-quiet"
+              type="button"
+              :disabled="connectionBusy"
+              @click="openImportDialog"
+            >
+              Import data
+            </button>
+          </div>
+        </section>
 
         <section class="github-settings" aria-labelledby="github-settings-title">
           <div class="encryption-heading">
@@ -1041,6 +1261,26 @@ function getErrorMessage(error: unknown): string {
           <p class="helper-text">
             Use a fine-grained token with Contents read/write access to this repository. Remembered credentials are readable by anyone with access to this browser profile; neither is uploaded to GitHub.
           </p>
+          <div class="qr-actions">
+            <button
+              class="button button-quiet"
+              type="button"
+              :disabled="connectionBusy || !connectionUrl.trim()"
+              @click="showRepositoryQr"
+            >
+              Show repository URL QR
+            </button>
+            <button
+              v-if="connectionToken.trim()"
+              class="button button-quiet"
+              type="button"
+              :disabled="connectionBusy"
+              @click="showTokenQr"
+            >
+              Show access token QR
+            </button>
+          </div>
+          <p v-if="qrError" class="form-error" role="alert">{{ qrError }}</p>
           <p v-if="connectionError" class="form-error" role="alert">
             {{ connectionError }}
           </p>
@@ -1169,6 +1409,36 @@ function getErrorMessage(error: unknown): string {
           </div>
           <p v-if="encryptionError" class="form-error" role="alert">{{ encryptionError }}</p>
         </section>
+      </section>
+    </div>
+
+    <div v-if="qrImage" class="modal-backdrop qr-backdrop" @click.self="closeQrCode">
+      <section
+        class="modal-panel qr-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="qr-title"
+      >
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">Device transfer</p>
+            <h2 id="qr-title">{{ qrTitle }}</h2>
+          </div>
+          <button class="icon-button" type="button" aria-label="Close QR code" @click="closeQrCode">
+            ×
+          </button>
+        </header>
+        <img class="qr-image" :src="qrImage" :alt="`QR code containing ${qrTitle}`" />
+        <p v-if="qrSensitive" class="qr-warning" role="alert">
+          Anyone who scans or photographs this code can use your GitHub access token.
+          It is not uploaded or saved by Daymark.
+        </p>
+        <p v-else class="helper-text">
+          This code contains only the GitHub repository URL. It does not contain an access token or encryption key.
+        </p>
+        <footer class="modal-actions">
+          <button class="button button-quiet" type="button" @click="closeQrCode">Close</button>
+        </footer>
       </section>
     </div>
 

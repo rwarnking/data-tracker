@@ -27,6 +27,8 @@ stores its working copy locally, with no application server.
 - Set an IANA timezone.
 - Encrypt GitHub database files with browser-native AES-256-GCM and PBKDF2.
 - Configure multiple GitHub repositories, merge remote updates, and commit changes manually.
+- Import validated JSON or plain-text data, and export plaintext JSON or analysis graphics as SVG.
+- Share repository URLs or GitHub tokens by QR code, with an explicit warning before showing a token.
 - Preserve pending changes across failures, including event-ID collisions and remote branch races.
 
 GitHub repositories contain only encrypted database files; the local IndexedDB
@@ -47,6 +49,9 @@ at `main/database.enc`. Use **Commit now** to publish pending changes; a weekly
 reminder is offered while the app is open. Branch races are refreshed and
 retried once; failed commits remain pending for a later retry. Remembering a
 token or passphrase is optional and stores it in the browser profile.
+Settings also provides guarded data export and preview-based import. The
+application shell can be reopened offline after its first successful load;
+GitHub operations still require a network connection.
 
 ## Development
 

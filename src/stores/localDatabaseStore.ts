@@ -14,7 +14,7 @@ import {
   editPendingEvent,
 } from "../services/events";
 import type { LocalDatabaseStorage } from "../services/localDatabaseStorage";
-import { createTracker } from "../services/trackers";
+import { createTracker, sameTrackerMetadata } from "../services/trackers";
 import {
   pauseTimerSession,
   resumeTimerSession,
@@ -61,6 +61,43 @@ export class LocalDatabaseStore {
       const record: LocalEventRecord = { event, status: "pending" };
       state.events.push(record);
       return record;
+    });
+  }
+
+  importData(
+    trackers: readonly Tracker[],
+    events: readonly Event[],
+  ): Promise<{ trackersAdded: number; eventsAdded: number }> {
+    return this.update((state) => {
+      const trackersById = new Map(state.trackers.map((tracker) => [tracker.id, tracker]));
+      const importedTrackerIds = new Set<string>();
+      let trackersAdded = 0;
+      for (const tracker of trackers) {
+        if (importedTrackerIds.has(tracker.id)) {
+          throw new Error(`Import contains duplicate tracker ID ${tracker.id}.`);
+        }
+        importedTrackerIds.add(tracker.id);
+        const existing = trackersById.get(tracker.id);
+        if (existing) {
+          if (!sameTrackerMetadata(existing, tracker)) {
+            throw new Error(`Tracker ID ${tracker.id} conflicts with local metadata.`);
+          }
+          continue;
+        }
+        trackersById.set(tracker.id, tracker);
+        state.trackers.push(tracker);
+        trackersAdded += 1;
+      }
+
+      const eventIds = new Set(state.events.map(({ event }) => event.id));
+      for (const event of events) {
+        if (eventIds.has(event.id)) {
+          throw new Error(`Import event ID ${event.id} already exists in this database.`);
+        }
+        eventIds.add(event.id);
+        state.events.push({ event, status: "pending" });
+      }
+      return { trackersAdded, eventsAdded: events.length };
     });
   }
 

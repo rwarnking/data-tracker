@@ -22,3 +22,16 @@ export function createTracker(
   validateTracker(tracker);
   return tracker;
 }
+
+export function sameTrackerMetadata(left: Tracker, right: Tracker): boolean {
+  return (
+    left.id === right.id &&
+    left.label === right.label &&
+    left.type === right.type &&
+    left.createdAt === right.createdAt &&
+    (left.type !== "numeric" ||
+      (right.type === "numeric" &&
+        left.aggregation === right.aggregation &&
+        left.unit === right.unit))
+  );
+}

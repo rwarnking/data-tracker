@@ -12,6 +12,7 @@ export interface GitHubDatabaseConfiguration extends GitHubRepositoryAddress {
   committedTimezone?: string;
   lastRemoteSha?: string;
   lastCommitAt?: string;
+  lastSyncedAt?: string;
   trackerFileIds: Record<string, string>;
   committedTrackerIds: string[];
 }

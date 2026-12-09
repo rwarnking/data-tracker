@@ -52,6 +52,7 @@ describe("GitHub configuration storage", () => {
           url: "https://github.com/owner/private",
           name: "Private",
           token: "fine-grained-token",
+          lastSyncedAt: "2026-12-09T15:00:00.000Z",
           trackerFileIds: {},
           committedTrackerIds: [],
         },

@@ -49,6 +49,50 @@ describe("local database store", () => {
     expect(storage.state?.activity).toEqual(store.state.value?.activity);
   });
 
+  it("imports trackers and events atomically as pending local data", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    const importedTracker = {
+      id: "imported-tracker",
+      label: "Medication",
+      type: "timestamp" as const,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    const importedEvent = createTimestampEvent(
+      importedTracker.id,
+      "2026-12-01T08:00:00.000Z",
+    );
+
+    await expect(
+      store.importData([importedTracker], [importedEvent]),
+    ).resolves.toEqual({ trackersAdded: 1, eventsAdded: 1 });
+    expect(store.state.value?.trackers).toContainEqual(importedTracker);
+    expect(store.state.value?.events).toEqual([
+      { event: importedEvent, status: "pending" },
+    ]);
+    expect(storage.state?.events).toEqual(store.state.value?.events);
+
+    const before = structuredClone(store.state.value);
+    const conflictingTracker = {
+      ...importedTracker,
+      label: "Different metadata",
+    };
+    await expect(
+      store.importData([conflictingTracker], []),
+    ).rejects.toThrow(/conflicts with local metadata/i);
+    expect(store.state.value).toEqual(before);
+
+    const secondTracker = {
+      ...importedTracker,
+      id: "imported-tracker-2",
+    };
+    await expect(
+      store.importData([secondTracker], [importedEvent]),
+    ).rejects.toThrow(/already exists/i);
+    expect(store.state.value).toEqual(before);
+  });
+
   it("restores running and paused timer sessions from persisted local state", async () => {
     const storage = new MemoryStorage();
     const firstStore = new LocalDatabaseStore(storage);

@@ -13,6 +13,10 @@ import {
   type AnalysisGranularity,
   type HeatmapCell,
 } from "../services/analysis";
+import {
+  createBarChartSvg,
+  createHeatmapSvg,
+} from "../services/analysisSvg";
 import type { Event } from "../types/event";
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone, getZonedCalendarDate } from "../utils/dates";
@@ -30,6 +34,7 @@ const selectedTrackerId = ref(props.trackers[0]?.id ?? "");
 const heatmapSelectedDate = ref<string | null>(null);
 const barSelectedKey = ref<string | null>(null);
 const barGranularity = ref<AnalysisGranularity>("day");
+const svgExportError = ref("");
 
 function getToday(): string {
   return getZonedCalendarDate(new Date().toISOString(), props.timezone);
@@ -288,6 +293,42 @@ function getSelectedSummary(bucket: AnalysisBucket): string {
 function getEventCountLabel(count: number): string {
   return `${count} ${count === 1 ? "event" : "events"}`;
 }
+
+function downloadSvg(): void {
+  svgExportError.value = "";
+  const tracker = selectedTracker.value;
+  if (!tracker) {
+    return;
+  }
+  try {
+    const svg = viewMode.value === "heatmap"
+      ? createHeatmapSvg(tracker, visibleMonthLabel.value, heatmapCells.value)
+      : createBarChartSvg(
+          tracker,
+          barResult.value.buckets,
+          barGranularity.value,
+        );
+    if (viewMode.value === "bars" && barResult.value.error) {
+      throw new Error(barResult.value.error);
+    }
+
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const trackerName = tracker.label
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-|-$/g, "") || "tracker";
+    anchor.href = url;
+    anchor.download = `daymark-${trackerName}-${viewMode.value}.svg`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  } catch (error) {
+    svgExportError.value = error instanceof Error
+      ? error.message
+      : "Could not export the analysis graphic.";
+  }
+}
 </script>
 
 <template>
@@ -318,7 +359,14 @@ function getEventCountLabel(count: number): string {
           Bar chart
         </button>
       </div>
+      <button class="button button-quiet" type="button" @click="downloadSvg">
+        Export SVG
+      </button>
     </header>
+
+    <p v-if="svgExportError" class="analysis-range-error" role="alert">
+      {{ svgExportError }}
+    </p>
 
     <div v-if="trackers.length === 0" class="empty-card analysis-empty">
       <span class="empty-icon">◌</span>

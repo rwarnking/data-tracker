@@ -83,6 +83,7 @@ function isValidConfiguration(
     (!("committedTimezone" in value) || typeof value.committedTimezone === "string") &&
     (!("lastRemoteSha" in value) || typeof value.lastRemoteSha === "string") &&
     (!("lastCommitAt" in value) || typeof value.lastCommitAt === "string") &&
+    (!("lastSyncedAt" in value) || typeof value.lastSyncedAt === "string") &&
     isStringRecord(value.trackerFileIds) &&
     Array.isArray(value.committedTrackerIds) &&
     value.committedTrackerIds.every((id) => typeof id === "string")
