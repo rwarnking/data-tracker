@@ -25,12 +25,18 @@ import {
 import { createDatabaseSnapshot } from "../services/database";
 import { createId } from "../utils/ids";
 import { assertUtcTimestamp, toUtcIsoString } from "../utils/dates";
+import type { DatabaseSnapshot } from "../types/database";
+import { serializeDatabase } from "../services/database";
 
 export class LocalDatabaseStore {
   readonly state = shallowRef<LocalDatabaseState | null>(null);
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly storage: LocalDatabaseStorage) {}
+
+  flush(): Promise<void> {
+    return this.writeQueue;
+  }
 
   async initialize(): Promise<void> {
     const loaded = await this.storage.load();
@@ -197,6 +203,91 @@ export class LocalDatabaseStore {
     });
   }
 
+  replaceWithRemoteSnapshot(snapshot: DatabaseSnapshot): Promise<void> {
+    return this.update((state) => {
+      const validated = createDatabaseSnapshot(
+        snapshot.timezone,
+        snapshot.trackers,
+        snapshot.events,
+      );
+      state.timezone = validated.timezone;
+      state.trackers = validated.trackers;
+      state.events = validated.events.map((event) => ({ event, status: "committed" }));
+      state.timerSessions = [];
+      state.activity = [];
+    });
+  }
+
+  mergeRemoteSnapshot(
+    snapshot: DatabaseSnapshot,
+    preserveLocalTimezone = false,
+  ): Promise<void> {
+    return this.update((state) => {
+      const remote = createDatabaseSnapshot(
+        snapshot.timezone,
+        snapshot.trackers,
+        snapshot.events,
+      );
+      const trackers = new Map(state.trackers.map((tracker) => [tracker.id, tracker]));
+      for (const tracker of remote.trackers) {
+        const existing = trackers.get(tracker.id);
+        if (existing && JSON.stringify(existing) !== JSON.stringify(tracker)) {
+          throw new Error(
+            `Tracker ${tracker.id} differs between local and remote data. Local changes were kept.`,
+          );
+        }
+        trackers.set(tracker.id, tracker);
+      }
+
+      const remoteEvents = new Map(remote.events.map((event) => [event.id, event]));
+      const mergedEvents = new Map<string, LocalEventRecord>(
+        remote.events.map((event) => [event.id, { event, status: "committed" as const }]),
+      );
+      for (const record of state.events) {
+        const remoteEvent = remoteEvents.get(record.event.id);
+        if (remoteEvent) {
+          if (serializeEventContent(remoteEvent) === serializeEventContent(record.event)) {
+            continue;
+          }
+          if (record.status === "committed") {
+            throw new Error(
+              `Committed event ${record.event.id} differs from remote data. Local changes were kept.`,
+            );
+          }
+          const replacement = { ...record.event, id: createId(), revision: 1 };
+          mergedEvents.set(replacement.id, { event: replacement, status: "pending" });
+          continue;
+        }
+        mergedEvents.set(record.event.id, record);
+      }
+
+      state.timezone = preserveLocalTimezone ? state.timezone : remote.timezone;
+      state.trackers = [...trackers.values()];
+      state.events = [...mergedEvents.values()];
+      const trackerIds = new Set(state.trackers.map((tracker) => tracker.id));
+      state.timerSessions = state.timerSessions.filter((session) =>
+        trackerIds.has(session.trackerId),
+      );
+    });
+  }
+
+  markAllEventsCommitted(): Promise<void> {
+    return this.update((state) => {
+      state.events = state.events.map((record) => ({ ...record, status: "committed" }));
+    });
+  }
+
+  markEventsCommitted(events: readonly Event[]): Promise<void> {
+    const includedEvents = new Map(events.map((event) => [event.id, JSON.stringify(event)]));
+    return this.update((state) => {
+      state.events = state.events.map((record) =>
+        includedEvents.get(record.event.id) === JSON.stringify(record.event)
+          ? { ...record, status: "committed" }
+          : record,
+      );
+    });
+  }
+
   private requireTracker(trackerId: string): Tracker {
     const state = this.state.value;
     if (!state) {
@@ -334,4 +425,9 @@ function assertPending(state: string): asserts state is "pending" {
 
 function cloneState(state: LocalDatabaseState): LocalDatabaseState {
   return JSON.parse(JSON.stringify(state)) as LocalDatabaseState;
+}
+
+function serializeEventContent(event: Event): string {
+  const { id: _id, ...content } = event;
+  return JSON.stringify(content);
 }

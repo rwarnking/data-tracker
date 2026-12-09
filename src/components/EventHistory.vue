@@ -8,12 +8,13 @@ import type {
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone } from "../utils/dates";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   events: LocalEventRecord[];
   trackers: Tracker[];
   activity: LocalActivityEntry[];
   timezone: string;
-}>();
+  disabled?: boolean;
+}>(), { disabled: false });
 
 const emit = defineEmits<{
   edit: [event: Event];
@@ -91,6 +92,7 @@ function formatDuration(milliseconds: number): string {
           <button
             class="text-button"
             type="button"
+            :disabled="disabled"
             :aria-label="`Edit ${trackerFor(record.event)?.label ?? 'event'}`"
             @click="emit('edit', record.event)"
           >
@@ -99,6 +101,7 @@ function formatDuration(milliseconds: number): string {
           <button
             class="text-button text-danger"
             type="button"
+            :disabled="disabled"
             :aria-label="`Delete ${trackerFor(record.event)?.label ?? 'event'}`"
             @click="emit('delete', record.event.id)"
           >

@@ -24,17 +24,24 @@ stores its working copy locally, with no application server.
 - Record events now or manually, pause/resume timers, and review event history.
 - Store data in browser IndexedDB and work offline.
 - Set an IANA timezone.
-- Encrypt database exports with browser-native AES-256-GCM and PBKDF2.
+- Encrypt GitHub database files with browser-native AES-256-GCM and PBKDF2.
+- Configure multiple GitHub repositories, merge remote updates, and commit changes manually.
 
-The local IndexedDB working copy is **not encrypted**. GitHub synchronization
-and analysis visualizations are not implemented yet.
+GitHub repositories contain only encrypted database files; the local IndexedDB
+working copy is **not encrypted**. The app has no backend and never creates
+GitHub repositories for you.
 
 ## Usage
 
 Start the app with `npm run dev`, then open the local URL shown in the terminal.
 Create a tracker and record events from the Tracking view; use History to review
-or edit pending events. Settings lets you change the timezone and manage an
-optional encryption passphrase.
+or edit pending events. Settings lets you change the timezone and connect a
+GitHub repository with a fine-grained token and encryption passphrase. The
+token needs Contents read/write access to that repository. The repository must
+be empty for a new database, or contain an existing database
+at `main/database.enc`. Use **Commit now** to publish pending changes; a weekly
+reminder is offered while the app is open. Remembering a token or passphrase is
+optional and stores it in the browser profile.
 
 ## Development
 

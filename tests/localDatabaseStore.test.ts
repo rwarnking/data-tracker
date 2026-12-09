@@ -3,6 +3,7 @@ import type { LocalDatabaseState } from "../src/types/localDatabase";
 import type { LocalDatabaseStorage } from "../src/services/localDatabaseStorage";
 import { LocalDatabaseStore, createEmptyLocalDatabaseState } from "../src/stores/localDatabaseStore";
 import { createTimestampEvent } from "../src/services/events";
+import { createDatabaseSnapshot } from "../src/services/database";
 
 class MemoryStorage implements LocalDatabaseStorage {
   state?: LocalDatabaseState;
@@ -98,5 +99,82 @@ describe("local database store", () => {
       /storage write failed/,
     );
     expect(store.state.value?.trackers).toEqual([]);
+  });
+
+  it("merges remote history without losing pending events or overwriting collisions", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    const tracker = await store.addTracker({
+      type: "timestamp",
+      label: "Medication",
+    });
+    const localEvent = await store.trackNow(tracker.id);
+    if (localEvent.type !== "timestamp") {
+      throw new Error("Expected timestamp event.");
+    }
+    const conflictingRemoteEvent = {
+      ...localEvent,
+      timestamp: "2026-12-01T08:00:00.000Z",
+    };
+
+    await store.mergeRemoteSnapshot(
+      createDatabaseSnapshot("UTC", [tracker], [conflictingRemoteEvent]),
+    );
+
+    const records = store.state.value?.events ?? [];
+    expect(records).toHaveLength(2);
+    expect(records).toContainEqual({
+      event: conflictingRemoteEvent,
+      status: "committed",
+    });
+    const preservedLocalRecord = records.find(
+      (record) =>
+        record.event.type === "timestamp" &&
+        record.event.timestamp === localEvent.timestamp,
+    );
+    expect(preservedLocalRecord?.status).toBe("pending");
+    expect(preservedLocalRecord?.event.id).not.toBe(localEvent.id);
+    expect(preservedLocalRecord?.event.revision).toBe(1);
+    expect(storage.state?.events).toEqual(records);
+  });
+
+  it("deduplicates identical local pending events as committed remote events", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    const tracker = await store.addTracker({
+      type: "timestamp",
+      label: "Medication",
+    });
+    const event = await store.trackNow(tracker.id);
+
+    await store.mergeRemoteSnapshot(
+      createDatabaseSnapshot("UTC", [tracker], [event]),
+    );
+
+    expect(store.state.value?.events).toEqual([
+      { event, status: "committed" },
+    ]);
+  });
+
+  it("does not mark locally edited data committed from an older commit snapshot", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    const tracker = await store.addTracker({
+      type: "timestamp",
+      label: "Medication",
+    });
+    const includedEvent = await store.trackNow(tracker.id);
+    const committedSnapshot = [includedEvent];
+    await store.editEvent(includedEvent.id, {
+      type: "timestamp",
+      timestamp: "2026-12-01T08:00:00.000Z",
+    });
+
+    await store.markEventsCommitted(committedSnapshot);
+
+    expect(store.state.value?.events[0]).toMatchObject({ status: "pending" });
   });
 });

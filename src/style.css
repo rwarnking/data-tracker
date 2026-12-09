@@ -170,6 +170,36 @@ summary:focus-visible {
   margin-bottom: 32px;
 }
 
+.page-actions {
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+
+.database-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.database-switcher select {
+  width: 100%;
+}
+
+.weekly-due {
+  margin: 0;
+  color: var(--accent);
+  font-size: 11px;
+  text-align: center;
+}
+
 h1,
 h2,
 h3,
@@ -686,6 +716,23 @@ input::placeholder {
   border-bottom: 1px solid var(--border);
 }
 
+.github-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.github-settings > label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #dbe3ed;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .encryption-settings {
   display: flex;
   flex-direction: column;
@@ -1029,6 +1076,10 @@ input::placeholder {
   .page-heading {
     align-items: flex-start;
     margin-bottom: 24px;
+  }
+
+  .page-actions {
+    min-width: 135px;
   }
 
   .page-heading h1 {

@@ -17,7 +17,7 @@ interface EncryptedTrackerMetadata {
   fileId: string;
 }
 
-interface EncryptedDatabaseMetadata {
+export interface EncryptedDatabaseIndex {
   version: 1;
   timezone: string;
   trackers: EncryptedTrackerMetadata[];
@@ -71,7 +71,7 @@ export async function encryptDatabase(
     trackerFiles[`${fileId}.enc`] = await encryptJson(data, context);
   }
 
-  const metadata: EncryptedDatabaseMetadata = {
+  const metadata: EncryptedDatabaseIndex = {
     version: 1,
     timezone: validated.timezone,
     trackers: metadataTrackers,
@@ -89,12 +89,16 @@ export async function decryptDatabase(
 ): Promise<DecryptedDatabaseBundle> {
   const envelope = parseEncryptionEnvelope(metadataEnvelope);
   const context = await createEncryptionContext(passphrase, envelope.kdf.salt);
-  const metadata = await decryptJsonWithContext<EncryptedDatabaseMetadata>(
-    metadataEnvelope,
-    context,
-  );
-  validateMetadata(metadata);
+  return decryptDatabaseWithContext(metadataEnvelope, trackerFiles, context);
+}
 
+export async function decryptDatabaseWithContext(
+  metadataEnvelope: string,
+  trackerFiles: Readonly<Record<string, string>>,
+  context: EncryptionContext,
+): Promise<DecryptedDatabaseBundle> {
+  const envelope = parseEncryptionEnvelope(metadataEnvelope);
+  const metadata = await decryptDatabaseIndex(metadataEnvelope, context);
   const expectedFiles = new Set(metadata.trackers.map(({ fileId }) => `${fileId}.enc`));
   const actualFiles = Object.keys(trackerFiles);
   if (
@@ -148,7 +152,23 @@ export async function decryptDatabase(
   };
 }
 
-function validateMetadata(value: unknown): asserts value is EncryptedDatabaseMetadata {
+export async function decryptDatabaseIndex(
+  metadataEnvelope: string,
+  context: EncryptionContext,
+): Promise<EncryptedDatabaseIndex> {
+  const envelope = parseEncryptionEnvelope(metadataEnvelope);
+  if (envelope.kdf.salt !== context.salt) {
+    throw new TypeError("Encrypted object uses a different database key setup.");
+  }
+  const value = await decryptJsonWithContext<EncryptedDatabaseIndex>(
+    metadataEnvelope,
+    context,
+  );
+  validateMetadata(value);
+  return value;
+}
+
+function validateMetadata(value: unknown): asserts value is EncryptedDatabaseIndex {
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.trackers)) {
     throw new TypeError("Encrypted database metadata is invalid or unsupported.");
   }

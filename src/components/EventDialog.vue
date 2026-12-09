@@ -16,13 +16,14 @@ interface SegmentFields {
   end: LocalFields;
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean;
   tracker: Tracker;
   timezone: string;
   event?: Event;
   saveError?: string;
-}>();
+  disabled?: boolean;
+}>(), { disabled: false });
 
 const emit = defineEmits<{
   cancel: [];
@@ -236,7 +237,7 @@ function submit(): void {
               Remove segment
             </button>
           </fieldset>
-          <button class="button button-quiet" type="button" @click="appendSegment">
+          <button class="button button-quiet" type="button" :disabled="disabled" @click="appendSegment">
             + Add active segment
           </button>
           <p class="helper-text">
@@ -258,7 +259,7 @@ function submit(): void {
         </p>
         <footer class="modal-actions">
           <button class="button button-quiet" type="button" @click="emit('cancel')">Cancel</button>
-          <button class="button button-primary" type="submit">
+          <button class="button button-primary" type="submit" :disabled="disabled">
             {{ event ? "Save changes" : "Save locally" }}
           </button>
         </footer>

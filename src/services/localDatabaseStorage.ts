@@ -8,14 +8,26 @@ export interface LocalDatabaseStorage {
 const DATABASE_NAME = "personal-data-tracker";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "working-copy";
-const STATE_KEY = "local-state";
+const LOCAL_STATE_KEY = "local-state";
 
 export class IndexedDbLocalDatabaseStorage implements LocalDatabaseStorage {
+  private readonly stateKey: string;
+
+  constructor(databaseId = "local-database") {
+    if (!databaseId.trim()) {
+      throw new TypeError("A local database ID is required.");
+    }
+    this.stateKey =
+      databaseId === "local-database"
+        ? LOCAL_STATE_KEY
+        : `database:${encodeURIComponent(databaseId)}`;
+  }
+
   async load(): Promise<LocalDatabaseState | undefined> {
     const database = await this.openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readonly");
-      const request = transaction.objectStore(STORE_NAME).get(STATE_KEY);
+      const request = transaction.objectStore(STORE_NAME).get(this.stateKey);
       let state: LocalDatabaseState | undefined;
       request.onsuccess = () => {
         state = request.result?.state as LocalDatabaseState | undefined;
@@ -43,7 +55,7 @@ export class IndexedDbLocalDatabaseStorage implements LocalDatabaseStorage {
     const database = await this.openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readwrite");
-      transaction.objectStore(STORE_NAME).put({ key: STATE_KEY, state });
+      transaction.objectStore(STORE_NAME).put({ key: this.stateKey, state });
       transaction.oncomplete = () => {
         database.close();
         resolve();

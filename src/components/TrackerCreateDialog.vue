@@ -2,7 +2,10 @@
 import { ref, watch } from "vue";
 import type { NewTracker, NumericAggregation, TrackerType } from "../types/tracker";
 
-const props = defineProps<{ open: boolean; saveError?: string }>();
+const props = withDefaults(
+  defineProps<{ open: boolean; saveError?: string; disabled?: boolean }>(),
+  { disabled: false },
+);
 const emit = defineEmits<{
   cancel: [];
   save: [definition: NewTracker];
@@ -112,7 +115,9 @@ function submit(): void {
         </p>
         <footer class="modal-actions">
           <button class="button button-quiet" type="button" @click="emit('cancel')">Cancel</button>
-          <button class="button button-primary" type="submit">Create tracker</button>
+          <button class="button button-primary" type="submit" :disabled="disabled">
+            Create tracker
+          </button>
         </footer>
       </form>
     </section>

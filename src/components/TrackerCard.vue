@@ -6,12 +6,13 @@ import type { TimerSession } from "../services/timerSession";
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone } from "../utils/dates";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   tracker: Tracker;
   timezone: string;
   events: LocalEventRecord[];
   session?: TimerSession;
-}>();
+  disabled?: boolean;
+}>(), { disabled: false });
 
 const emit = defineEmits<{
   track: [value?: number];
@@ -118,7 +119,9 @@ function timeAgo(timestamp: number): string {
       <details class="tracker-menu">
         <summary aria-label="Tracker menu">⋮</summary>
         <div class="tracker-menu-panel">
-          <button type="button" @click="emit('manual')">Add event manually</button>
+          <button type="button" :disabled="disabled" @click="emit('manual')">
+            Add event manually
+          </button>
         </div>
       </details>
     </header>
@@ -131,23 +134,23 @@ function timeAgo(timestamp: number): string {
       </p>
       <div class="timer-actions">
         <template v-if="!session">
-          <button class="button button-primary" type="button" @click="emit('timer', 'start')">
+          <button class="button button-primary" type="button" :disabled="disabled" @click="emit('timer', 'start')">
             Start
           </button>
         </template>
         <template v-else-if="session.activeSegmentStart">
-          <button class="button button-primary" type="button" @click="emit('timer', 'pause')">
+          <button class="button button-primary" type="button" :disabled="disabled" @click="emit('timer', 'pause')">
             Pause
           </button>
-          <button class="button button-quiet" type="button" @click="emit('timer', 'stop')">
+          <button class="button button-quiet" type="button" :disabled="disabled" @click="emit('timer', 'stop')">
             Stop
           </button>
         </template>
         <template v-else>
-          <button class="button button-primary" type="button" @click="emit('timer', 'resume')">
+          <button class="button button-primary" type="button" :disabled="disabled" @click="emit('timer', 'resume')">
             Resume
           </button>
-          <button class="button button-quiet" type="button" @click="emit('timer', 'stop')">
+          <button class="button button-quiet" type="button" :disabled="disabled" @click="emit('timer', 'stop')">
             Stop
           </button>
         </template>
@@ -162,13 +165,14 @@ function timeAgo(timestamp: number): string {
           type="number"
           step="any"
           inputmode="decimal"
+          :disabled="disabled"
           :aria-label="`Value for ${tracker.label}`"
         />
       </label>
       <button
         class="button button-primary"
         type="button"
-        :disabled="!canTrackNumeric"
+        :disabled="disabled || !canTrackNumeric"
         @click="track"
       >
         Track now
@@ -176,7 +180,9 @@ function timeAgo(timestamp: number): string {
     </template>
 
     <template v-else>
-      <button class="button button-primary" type="button" @click="track">Track now</button>
+      <button class="button button-primary" type="button" :disabled="disabled" @click="track">
+        Track now
+      </button>
     </template>
 
     <p v-if="lastEvent" class="last-tracked">
