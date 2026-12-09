@@ -3,7 +3,11 @@ import { ref, watch } from "vue";
 import type { Event, TimerSegment } from "../types/event";
 import type { Tracker } from "../types/tracker";
 import type { LocalEventUpdate } from "../types/localDatabase";
-import { createNumericEvent, createTimestampEvent, createTimerangeEvent } from "../services/events";
+import {
+  createNumericEvent,
+  createTimestampEvent,
+  createTimerangeEvent,
+} from "../services/events";
 import { getZonedDateTimeParts, localDateTimeToUtc } from "../utils/dates";
 
 interface LocalFields {
@@ -16,14 +20,17 @@ interface SegmentFields {
   end: LocalFields;
 }
 
-const props = withDefaults(defineProps<{
-  open: boolean;
-  tracker: Tracker;
-  timezone: string;
-  event?: Event;
-  saveError?: string;
-  disabled?: boolean;
-}>(), { disabled: false });
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    tracker: Tracker;
+    timezone: string;
+    event?: Event;
+    saveError?: string;
+    disabled?: boolean;
+  }>(),
+  { disabled: false },
+);
 
 const emit = defineEmits<{
   cancel: [];
@@ -69,7 +76,10 @@ function resetForm(): void {
     const start = new Date();
     const end = new Date(start.getTime() + 60 * 60 * 1000);
     segments.value = [
-      { start: localFields(start.toISOString()), end: localFields(end.toISOString()) },
+      {
+        start: localFields(start.toISOString()),
+        end: localFields(end.toISOString()),
+      },
     ];
   }
 }
@@ -81,7 +91,10 @@ function currentLocalFields(): LocalFields {
 function localFields(instant: string): LocalFields {
   const parts = getZonedDateTimeParts(instant, props.timezone);
   const date = `${String(parts.year).padStart(4, "0")}-${pad(parts.month)}-${pad(parts.day)}`;
-  const milliseconds = String(new Date(instant).getUTCMilliseconds()).padStart(3, "0");
+  const milliseconds = String(new Date(instant).getUTCMilliseconds()).padStart(
+    3,
+    "0",
+  );
   return {
     date,
     time: `${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}.${milliseconds}`,
@@ -105,22 +118,26 @@ function asUtc(fields: LocalFields): string {
   if (!fields.date || !fields.time) {
     throw new TypeError("Enter both a date and a time.");
   }
-  return localDateTimeToUtc(
-    `${fields.date}T${fields.time}`,
-    props.timezone,
-    { disambiguation: disambiguation.value },
-  );
+  return localDateTimeToUtc(`${fields.date}T${fields.time}`, props.timezone, {
+    disambiguation: disambiguation.value,
+  });
 }
 
 function submit(): void {
   error.value = "";
   try {
     if (props.tracker.type === "timestamp") {
-      const update = { type: "timestamp" as const, timestamp: asUtc(timestamp.value) };
+      const update = {
+        type: "timestamp" as const,
+        timestamp: asUtc(timestamp.value),
+      };
       if (props.event) {
         emit("edit", { eventId: props.event.id, update });
       } else {
-        emit("create", createTimestampEvent(props.tracker.id, update.timestamp));
+        emit(
+          "create",
+          createTimestampEvent(props.tracker.id, update.timestamp),
+        );
       }
       return;
     }
@@ -160,7 +177,8 @@ function submit(): void {
       emit("create", createTimerangeEvent(props.tracker.id, parsedSegments));
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : "The event could not be saved.";
+    error.value =
+      cause instanceof Error ? cause.message : "The event could not be saved.";
   }
 }
 </script>
@@ -175,11 +193,20 @@ function submit(): void {
     >
       <header class="modal-header">
         <div>
-          <p class="eyebrow">{{ event ? "Edit pending event" : "Manual entry" }}</p>
+          <p class="eyebrow">
+            {{ event ? "Edit pending event" : "Manual entry" }}
+          </p>
           <h2 id="event-dialog-title">{{ tracker.label }}</h2>
           <p class="muted">Times are interpreted in {{ timezone }}.</p>
         </div>
-        <button class="icon-button" type="button" aria-label="Close" @click="emit('cancel')">×</button>
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="Close"
+          @click="emit('cancel')"
+        >
+          ×
+        </button>
       </header>
 
       <form class="form-stack" @submit.prevent="submit">
@@ -191,13 +218,19 @@ function submit(): void {
             </label>
             <label>
               Time
-              <input v-model="timestamp.time" type="time" step="0.001" required />
+              <input
+                v-model="timestamp.time"
+                type="time"
+                step="0.001"
+                required
+              />
             </label>
           </div>
         </template>
 
         <label v-if="tracker.type === 'numeric'">
-          Value <span v-if="tracker.unit" class="optional">({{ tracker.unit }})</span>
+          Value
+          <span v-if="tracker.unit" class="optional">({{ tracker.unit }})</span>
           <input v-model="numericValue" type="number" step="any" required />
         </label>
 
@@ -215,7 +248,12 @@ function submit(): void {
               </label>
               <label>
                 Start time
-                <input v-model="segment.start.time" type="time" step="0.001" required />
+                <input
+                  v-model="segment.start.time"
+                  type="time"
+                  step="0.001"
+                  required
+                />
               </label>
             </div>
             <div class="field-row">
@@ -225,7 +263,12 @@ function submit(): void {
               </label>
               <label>
                 End time
-                <input v-model="segment.end.time" type="time" step="0.001" required />
+                <input
+                  v-model="segment.end.time"
+                  type="time"
+                  step="0.001"
+                  required
+                />
               </label>
             </div>
             <button
@@ -237,11 +280,17 @@ function submit(): void {
               Remove segment
             </button>
           </fieldset>
-          <button class="button button-quiet" type="button" :disabled="disabled" @click="appendSegment">
+          <button
+            class="button button-quiet"
+            type="button"
+            :disabled="disabled"
+            @click="appendSegment"
+          >
             + Add active segment
           </button>
           <p class="helper-text">
-            Separate segments represent pauses. Enter end dates explicitly for sessions crossing midnight.
+            Separate segments represent pauses. Enter end dates explicitly for
+            sessions crossing midnight.
           </p>
         </template>
 
@@ -258,8 +307,18 @@ function submit(): void {
           {{ error || saveError }}
         </p>
         <footer class="modal-actions">
-          <button class="button button-quiet" type="button" @click="emit('cancel')">Cancel</button>
-          <button class="button button-primary" type="submit" :disabled="disabled">
+          <button
+            class="button button-quiet"
+            type="button"
+            @click="emit('cancel')"
+          >
+            Cancel
+          </button>
+          <button
+            class="button button-primary"
+            type="submit"
+            :disabled="disabled"
+          >
             {{ event ? "Save changes" : "Save locally" }}
           </button>
         </footer>

@@ -9,9 +9,7 @@ import TrackerCard from "./components/TrackerCard.vue";
 import TrackerCreateDialog from "./components/TrackerCreateDialog.vue";
 import { IndexedDbLocalDatabaseStorage } from "./services/localDatabaseStorage";
 import { LocalDatabaseStore } from "./stores/localDatabaseStore";
-import {
-  LocalStorageGitHubConfigurationStorage,
-} from "./services/githubConfigurationStorage";
+import { LocalStorageGitHubConfigurationStorage } from "./services/githubConfigurationStorage";
 import {
   GitHubRepository,
   parseGitHubRepositoryUrl,
@@ -109,7 +107,9 @@ const pendingEventIds = computed(
       .map((record) => record.event.id) ?? [],
 );
 const pendingTrackerIds = computed(() => {
-  const committed = new Set(activeDatabaseConfiguration.value?.committedTrackerIds ?? []);
+  const committed = new Set(
+    activeDatabaseConfiguration.value?.committedTrackerIds ?? [],
+  );
   return (state.value?.trackers ?? [])
     .filter((tracker) => !committed.has(tracker.id))
     .map((tracker) => tracker.id);
@@ -120,7 +120,8 @@ const hasPendingChanges = computed(
     pendingTrackerIds.value.length > 0 ||
     Boolean(
       activeDatabaseConfiguration.value?.committedTimezone &&
-        state.value?.timezone !== activeDatabaseConfiguration.value.committedTimezone,
+      state.value?.timezone !==
+        activeDatabaseConfiguration.value.committedTimezone,
     ),
 );
 const weeklyCommitDue = computed(() => {
@@ -128,14 +129,20 @@ const weeklyCommitDue = computed(() => {
   const lastCommit = database?.lastCommitAt ?? database?.configuredAt;
   return Boolean(
     database &&
-      hasPendingChanges.value &&
-      lastCommit &&
-      now.value - Date.parse(lastCommit) >= 7 * 24 * 60 * 60 * 1000,
+    hasPendingChanges.value &&
+    lastCommit &&
+    now.value - Date.parse(lastCommit) >= 7 * 24 * 60 * 60 * 1000,
   );
 });
-const activeEncryptionKeyId = computed(() => configuration.value.activeDatabaseId);
-const remoteConnectionReady = computed(
-  () => Boolean(activeDatabaseConfiguration.value && activeToken.value && activeEncryptionContext.value),
+const activeEncryptionKeyId = computed(
+  () => configuration.value.activeDatabaseId,
+);
+const remoteConnectionReady = computed(() =>
+  Boolean(
+    activeDatabaseConfiguration.value &&
+    activeToken.value &&
+    activeEncryptionContext.value,
+  ),
 );
 
 const pageTitle = computed(() => {
@@ -148,9 +155,8 @@ const pageTitle = computed(() => {
   return "Your trackers";
 });
 
-watch(
-  [weeklyCommitDue, remoteConnectionReady, loading, connectionBusy],
-  () => maybeCommitWeekly(),
+watch([weeklyCommitDue, remoteConnectionReady, loading, connectionBusy], () =>
+  maybeCommitWeekly(),
 );
 watch(
   hasModalOpen,
@@ -255,7 +261,9 @@ async function connectDatabase(): Promise<void> {
       throw new TypeError("Enter a GitHub fine-grained personal access token.");
     }
     if (!passphrase) {
-      throw new TypeError("Enter or generate the database encryption passphrase.");
+      throw new TypeError(
+        "Enter or generate the database encryption passphrase.",
+      );
     }
 
     const existing = configuration.value.databases.find(
@@ -288,7 +296,9 @@ async function connectDatabase(): Promise<void> {
       context = remote.context;
       remoteSha = remote.commitSha;
       trackerFileIds = remote.trackerFileIds;
-      committedTrackerIds = remote.snapshot.trackers.map((tracker) => tracker.id);
+      committedTrackerIds = remote.snapshot.trackers.map(
+        (tracker) => tracker.id,
+      );
       committedTimezone = remote.snapshot.timezone;
       lastSyncedAt = new Date().toISOString();
       if (savedKey && savedKey.salt !== context.salt) {
@@ -302,19 +312,24 @@ async function connectDatabase(): Promise<void> {
       const preserveLocalTimezone = existing
         ? Boolean(
             existing.committedTimezone &&
-              localState.timezone !== existing.committedTimezone,
+            localState.timezone !== existing.committedTimezone,
           )
         : hasLocalData;
-      await targetStore.mergeRemoteSnapshot(remote.snapshot, preserveLocalTimezone);
+      await targetStore.mergeRemoteSnapshot(
+        remote.snapshot,
+        preserveLocalTimezone,
+      );
     } else {
       if (existing) {
         throw new Error(
           "This configured repository is now empty. It was not recreated to avoid replacing an existing database.",
         );
       }
-      if (!window.confirm(
-        "This GitHub repository is completely empty. Create a new encrypted database in it?",
-      )) {
+      if (
+        !window.confirm(
+          "This GitHub repository is completely empty. Create a new encrypted database in it?",
+        )
+      ) {
         return;
       }
       const contextSalt = savedKey?.salt;
@@ -358,7 +373,9 @@ async function connectDatabase(): Promise<void> {
       version: 1,
       activeDatabaseId: address.id,
       databases: [
-        ...configuration.value.databases.filter((database) => database.id !== address.id),
+        ...configuration.value.databases.filter(
+          (database) => database.id !== address.id,
+        ),
         nextDatabase,
       ],
     };
@@ -395,11 +412,13 @@ async function refreshConfiguredDatabase(
   const repository = new GitHubRepository(database, database.token);
   const remote = await repository.readDatabase(savedKey.passphrase);
   if (!remote) {
-    throw new Error("The configured GitHub repository is empty; it was not modified.");
+    throw new Error(
+      "The configured GitHub repository is empty; it was not modified.",
+    );
   }
   const preserveLocalTimezone = Boolean(
     database.committedTimezone &&
-      targetStore.state.value?.timezone !== database.committedTimezone,
+    targetStore.state.value?.timezone !== database.committedTimezone,
   );
   await targetStore.mergeRemoteSnapshot(remote.snapshot, preserveLocalTimezone);
   const refreshedDatabase: GitHubDatabaseConfiguration = {
@@ -501,7 +520,8 @@ async function commitNow(): Promise<void> {
     });
     if (result.status === "already-current") {
       saveRemoteBaseline(database, result);
-      notice.value = "The remote database already contains all changes; no new commit was needed.";
+      notice.value =
+        "The remote database already contains all changes; no new commit was needed.";
       return;
     }
 
@@ -512,7 +532,9 @@ async function commitNow(): Promise<void> {
       lastSyncedAt: new Date().toISOString(),
       committedTimezone: result.snapshot.timezone,
       trackerFileIds: result.trackerFileIds,
-      committedTrackerIds: result.snapshot.trackers.map((tracker) => tracker.id),
+      committedTrackerIds: result.snapshot.trackers.map(
+        (tracker) => tracker.id,
+      ),
     };
     const nextConfiguration = {
       ...configuration.value,
@@ -532,13 +554,15 @@ async function commitNow(): Promise<void> {
 
 function maybeCommitWeekly(): void {
   const attemptAt = Date.now();
-  if (!weeklyCommitScheduler.shouldAttempt({
-    due: weeklyCommitDue.value,
-    connectionReady: remoteConnectionReady.value,
-    loading: loading.value,
-    busy: connectionBusy.value,
-    now: attemptAt,
-  })) {
+  if (
+    !weeklyCommitScheduler.shouldAttempt({
+      due: weeklyCommitDue.value,
+      connectionReady: remoteConnectionReady.value,
+      loading: loading.value,
+      busy: connectionBusy.value,
+      now: attemptAt,
+    })
+  ) {
     return;
   }
   weeklyCommitScheduler.recordAttempt(attemptAt);
@@ -581,11 +605,17 @@ function makeCommitMessage(): string {
 }
 
 function eventsFor(trackerId: string) {
-  return state.value?.events.filter((record) => record.event.trackerId === trackerId) ?? [];
+  return (
+    state.value?.events.filter(
+      (record) => record.event.trackerId === trackerId,
+    ) ?? []
+  );
 }
 
 function sessionFor(trackerId: string): TimerSession | undefined {
-  return state.value?.timerSessions.find((session) => session.trackerId === trackerId);
+  return state.value?.timerSessions.find(
+    (session) => session.trackerId === trackerId,
+  );
 }
 
 function openManualEntry(tracker: Tracker): void {
@@ -599,9 +629,12 @@ function openManualEntry(tracker: Tracker): void {
 function openEditEvent(event: Event): void {
   appError.value = "";
   notice.value = "";
-  const tracker = state.value?.trackers.find((item) => item.id === event.trackerId);
+  const tracker = state.value?.trackers.find(
+    (item) => item.id === event.trackerId,
+  );
   if (!tracker) {
-    appError.value = "This event references a tracker that is not available locally.";
+    appError.value =
+      "This event references a tracker that is not available locally.";
     return;
   }
   selectedTracker.value = tracker;
@@ -655,9 +688,11 @@ function openImportDialog(): void {
 
 async function exportData(): Promise<void> {
   exportError.value = "";
-  if (!window.confirm(
-    "This JSON export is unencrypted and contains sensitive personal data. Store it securely. Continue?",
-  )) {
+  if (
+    !window.confirm(
+      "This JSON export is unencrypted and contains sensitive personal data. Store it securely. Continue?",
+    )
+  ) {
     return;
   }
 
@@ -665,14 +700,20 @@ async function exportData(): Promise<void> {
   try {
     await store.value.flush();
     const database = activeDatabaseConfiguration.value;
-    let remoteStatus: "available" | "unavailable" | "not-configured" | "omitted" =
-      "not-configured";
+    let remoteStatus:
+      | "available"
+      | "unavailable"
+      | "not-configured"
+      | "omitted" = "not-configured";
     let remoteDetail: string | undefined;
     let remoteSnapshot: RemoteDatabaseRead["snapshot"] | undefined;
 
-    if (database && !window.confirm(
-      "Try to include the latest GitHub data? Choose No to export the local working copy only.",
-    )) {
+    if (
+      database &&
+      !window.confirm(
+        "Try to include the latest GitHub data? Choose No to export the local working copy only.",
+      )
+    ) {
       remoteStatus = "omitted";
       remoteDetail = "Remote data was omitted at your request.";
     } else if (
@@ -686,8 +727,10 @@ async function exportData(): Promise<void> {
       const context = activeEncryptionContext.value;
       let remote: RemoteDatabaseRead | null = null;
       try {
-        remote = await new GitHubRepository(database, token!)
-          .readDatabaseWithContext(context!);
+        remote = await new GitHubRepository(
+          database,
+          token!,
+        ).readDatabaseWithContext(context!);
         if (!remote) {
           throw new Error("The configured GitHub repository is empty.");
         }
@@ -707,8 +750,8 @@ async function exportData(): Promise<void> {
       remoteStatus,
       remoteSnapshot,
       remoteDetail,
-      lastSuccessfulSyncAt: currentDatabase?.lastSyncedAt ??
-        currentDatabase?.lastCommitAt,
+      lastSuccessfulSyncAt:
+        currentDatabase?.lastSyncedAt ?? currentDatabase?.lastCommitAt,
     });
     const timestamp = new Date().toISOString().slice(0, 10);
     downloadTextFile(
@@ -716,11 +759,12 @@ async function exportData(): Promise<void> {
       JSON.stringify(document, null, 2),
       "application/json;charset=utf-8",
     );
-    notice.value = remoteStatus === "available"
-      ? "Plaintext JSON export downloaded with the latest remote data."
-      : remoteStatus === "omitted"
-        ? "Local-only JSON export downloaded as requested."
-        : "Local JSON export downloaded; remote data was not available.";
+    notice.value =
+      remoteStatus === "available"
+        ? "Plaintext JSON export downloaded with the latest remote data."
+        : remoteStatus === "omitted"
+          ? "Local-only JSON export downloaded as requested."
+          : "Local JSON export downloaded; remote data was not available.";
   } catch (error) {
     exportError.value = getErrorMessage(error);
   } finally {
@@ -728,7 +772,10 @@ async function exportData(): Promise<void> {
   }
 }
 
-async function applyImportedData(trackers: Tracker[], events: Event[]): Promise<void> {
+async function applyImportedData(
+  trackers: Tracker[],
+  events: Event[],
+): Promise<void> {
   if (importSaving.value) {
     return;
   }
@@ -737,8 +784,7 @@ async function applyImportedData(trackers: Tracker[], events: Event[]): Promise<
   try {
     const result = await store.value.importData(trackers, events);
     importDialogOpen.value = false;
-    notice.value =
-      `Imported ${result.eventsAdded} events and ${result.trackersAdded} trackers as pending local data.`;
+    notice.value = `Imported ${result.eventsAdded} events and ${result.trackersAdded} trackers as pending local data.`;
   } catch (error) {
     importError.value = getErrorMessage(error);
   } finally {
@@ -746,7 +792,11 @@ async function applyImportedData(trackers: Tracker[], events: Event[]): Promise<
   }
 }
 
-function downloadTextFile(fileName: string, content: string, contentType: string): void {
+function downloadTextFile(
+  fileName: string,
+  content: string,
+  contentType: string,
+): void {
   const url = URL.createObjectURL(new Blob([content], { type: contentType }));
   const link = document.createElement("a");
   link.href = url;
@@ -773,15 +823,21 @@ async function showTokenQr(): Promise<void> {
     qrError.value = "Enter a GitHub access token before creating its QR code.";
     return;
   }
-  if (!window.confirm(
-    "This QR code contains your GitHub access token. Anyone who scans or photographs it can use that token. Continue?",
-  )) {
+  if (
+    !window.confirm(
+      "This QR code contains your GitHub access token. Anyone who scans or photographs it can use that token. Continue?",
+    )
+  ) {
     return;
   }
   await generateQrCode("GitHub access token", token, true);
 }
 
-async function generateQrCode(title: string, value: string, sensitive: boolean): Promise<void> {
+async function generateQrCode(
+  title: string,
+  value: string,
+  sensitive: boolean,
+): Promise<void> {
   qrError.value = "";
   try {
     qrImage.value = await QRCode.toDataURL(value, {
@@ -868,7 +924,11 @@ async function deleteEvent(eventId: string): Promise<void> {
     appError.value = "Only pending local events can be deleted.";
     return;
   }
-  if (!window.confirm("Delete this pending event? It will be removed from the local working copy.")) {
+  if (
+    !window.confirm(
+      "Delete this pending event? It will be removed from the local working copy.",
+    )
+  ) {
     return;
   }
   await runSafely(async () => {
@@ -963,7 +1023,8 @@ async function deleteSavedEncryptionKey(): Promise<void> {
     activeEncryptionContext.value = null;
     encryptionPassphrase.value = "";
     generatedPassphrase.value = "";
-    encryptionNotice.value = "Local encryption key deleted. Your local data was not modified.";
+    encryptionNotice.value =
+      "Local encryption key deleted. Your local data was not modified.";
   } catch (error) {
     encryptionError.value = getErrorMessage(error);
   }
@@ -991,7 +1052,9 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
 }
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The operation could not be completed.";
+  return error instanceof Error
+    ? error.message
+    : "The operation could not be completed.";
 }
 </script>
 
@@ -1039,19 +1102,33 @@ function getErrorMessage(error: unknown): string {
     </header>
 
     <main class="main-content">
-      <div v-if="loading" class="loading-state" role="status">Opening your local tracker…</div>
+      <div v-if="loading" class="loading-state" role="status">
+        Opening your local tracker…
+      </div>
 
-      <section v-else-if="appError && !state" class="storage-error" role="alert">
+      <section
+        v-else-if="appError && !state"
+        class="storage-error"
+        role="alert"
+      >
         <div class="empty-icon">!</div>
         <h1>Local data is unavailable</h1>
         <p>{{ appError }}</p>
-        <p class="muted">Your data has not been overwritten. Check browser storage access and reload.</p>
+        <p class="muted">
+          Your data has not been overwritten. Check browser storage access and
+          reload.
+        </p>
       </section>
 
       <template v-else-if="state">
         <div v-if="appError" class="inline-alert" role="alert">
           <span>{{ appError }}</span>
-          <button class="icon-button" type="button" aria-label="Dismiss error" @click="appError = ''">
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Dismiss error"
+            @click="appError = ''"
+          >
             ×
           </button>
         </div>
@@ -1060,7 +1137,8 @@ function getErrorMessage(error: unknown): string {
         <header class="page-heading">
           <div>
             <p class="eyebrow">
-              {{ activeDatabaseConfiguration?.name ?? "Local database" }} · {{ state.timezone }}
+              {{ activeDatabaseConfiguration?.name ?? "Local database" }} ·
+              {{ state.timezone }}
             </p>
             <h1>{{ pageTitle }}</h1>
             <p class="muted page-subtitle">
@@ -1103,11 +1181,15 @@ function getErrorMessage(error: unknown): string {
         </header>
 
         <section v-if="activeView === 'tracking'" class="tracker-list">
-          <div v-if="state.trackers.length === 0" class="empty-card welcome-card">
+          <div
+            v-if="state.trackers.length === 0"
+            class="empty-card welcome-card"
+          >
             <span class="empty-icon">✳</span>
             <h2>Start with one small thing</h2>
             <p class="muted">
-              Create a tracker for a moment, a timer, or a number you want to remember.
+              Create a tracker for a moment, a timer, or a number you want to
+              remember.
             </p>
             <button
               class="button button-primary"
@@ -1126,7 +1208,7 @@ function getErrorMessage(error: unknown): string {
             :timezone="state.timezone"
             :events="eventsFor(tracker.id)"
             :session="sessionFor(tracker.id)"
-              :disabled="connectionBusy"
+            :disabled="connectionBusy"
             @track="(value) => trackNow(tracker.id, value)"
             @timer="(action) => handleTimerAction(tracker.id, action)"
             @manual="openManualEntry(tracker)"
@@ -1197,7 +1279,11 @@ function getErrorMessage(error: unknown): string {
       @apply="applyImportedData"
     />
 
-    <div v-if="settingsOpen && state" class="modal-backdrop" @click.self="closeSettings">
+    <div
+      v-if="settingsOpen && state"
+      class="modal-backdrop"
+      @click.self="closeSettings"
+    >
       <section
         class="modal-panel settings-panel"
         role="dialog"
@@ -1209,18 +1295,28 @@ function getErrorMessage(error: unknown): string {
             <p class="eyebrow">Preferences</p>
             <h2 id="settings-title">Settings</h2>
           </div>
-          <button class="icon-button" type="button" aria-label="Close settings" @click="closeSettings">
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Close settings"
+            @click="closeSettings"
+          >
             ×
           </button>
         </header>
-        <section class="database-settings" aria-labelledby="database-settings-title">
+        <section
+          class="database-settings"
+          aria-labelledby="database-settings-title"
+        >
           <div class="encryption-heading">
             <div>
               <p class="eyebrow">Data sources</p>
               <h3 id="database-settings-title">Databases</h3>
             </div>
             <span class="key-status">
-              {{ activeDatabaseConfiguration ? "GitHub database" : "Local only" }}
+              {{
+                activeDatabaseConfiguration ? "GitHub database" : "Local only"
+              }}
             </span>
           </div>
           <label class="database-switcher">
@@ -1237,12 +1333,15 @@ function getErrorMessage(error: unknown): string {
                 :key="database.id"
                 :value="database.id"
               >
-                {{ database.name }} ({{ database.owner }}/{{ database.repository }})
+                {{ database.name }} ({{ database.owner }}/{{
+                  database.repository
+                }})
               </option>
             </select>
           </label>
           <p class="helper-text">
-            Choose which database to use. Each GitHub repository is separate from Local only and keeps its own trackers and events.
+            Choose which database to use. Each GitHub repository is separate
+            from Local only and keeps its own trackers and events.
           </p>
           <p v-if="databaseSelectionError" class="form-error" role="alert">
             {{ databaseSelectionError }}
@@ -1267,11 +1366,20 @@ function getErrorMessage(error: unknown): string {
             />
           </label>
           <p class="helper-text">
-            Local dates are interpreted in this timezone. Use a name such as Europe/Berlin or America/New_York.
+            Local dates are interpreted in this timezone. Use a name such as
+            Europe/Berlin or America/New_York.
           </p>
-          <p v-if="settingsError" class="form-error" role="alert">{{ settingsError }}</p>
+          <p v-if="settingsError" class="form-error" role="alert">
+            {{ settingsError }}
+          </p>
           <footer class="modal-actions">
-            <button class="button button-quiet" type="button" @click="closeSettings">Cancel</button>
+            <button
+              class="button button-quiet"
+              type="button"
+              @click="closeSettings"
+            >
+              Cancel
+            </button>
             <button
               class="button button-primary"
               type="submit"
@@ -1282,15 +1390,21 @@ function getErrorMessage(error: unknown): string {
           </footer>
         </form>
 
-        <section class="transfer-settings" aria-labelledby="transfer-settings-title">
+        <section
+          class="transfer-settings"
+          aria-labelledby="transfer-settings-title"
+        >
           <div>
             <p class="eyebrow">Data portability</p>
             <h3 id="transfer-settings-title">Export or import</h3>
           </div>
           <p class="helper-text">
-            JSON exports are plaintext and include personal data. Import previews let you review and map records before saving.
+            JSON exports are plaintext and include personal data. Import
+            previews let you review and map records before saving.
           </p>
-          <p v-if="exportError" class="form-error" role="alert">{{ exportError }}</p>
+          <p v-if="exportError" class="form-error" role="alert">
+            {{ exportError }}
+          </p>
           <div class="transfer-actions">
             <button
               class="button button-quiet"
@@ -1311,7 +1425,10 @@ function getErrorMessage(error: unknown): string {
           </div>
         </section>
 
-        <section class="github-settings" aria-labelledby="github-settings-title">
+        <section
+          class="github-settings"
+          aria-labelledby="github-settings-title"
+        >
           <div class="encryption-heading">
             <div>
               <p class="eyebrow">Encrypted remote storage</p>
@@ -1338,14 +1455,21 @@ function getErrorMessage(error: unknown): string {
             />
           </label>
           <label class="remember-key">
-            <input v-model="rememberToken" type="checkbox" :disabled="connectionBusy" />
+            <input
+              v-model="rememberToken"
+              type="checkbox"
+              :disabled="connectionBusy"
+            />
             <span>Remember this GitHub token on this device</span>
           </label>
           <p class="helper-text">
-            Use a fine-grained token with Contents read/write access to this repository. Remembered credentials are readable by anyone with access to this browser profile; neither is uploaded to GitHub.
+            Use a fine-grained token with Contents read/write access to this
+            repository. Remembered credentials are readable by anyone with
+            access to this browser profile; neither is uploaded to GitHub.
           </p>
           <p class="helper-text">
-            Connect a repository to add it to the database choices above. Adding one does not replace Local only.
+            Connect a repository to add it to the database choices above. Adding
+            one does not replace Local only.
           </p>
           <div class="qr-actions">
             <button
@@ -1372,13 +1496,19 @@ function getErrorMessage(error: unknown): string {
           </p>
         </section>
 
-        <section class="encryption-settings" aria-labelledby="encryption-settings-title">
+        <section
+          class="encryption-settings"
+          aria-labelledby="encryption-settings-title"
+        >
           <div class="encryption-heading">
             <div>
               <p class="eyebrow">At-rest repository protection</p>
               <h3 id="encryption-settings-title">Encryption key</h3>
             </div>
-            <span class="key-status" :class="{ 'key-active': activeEncryptionContext }">
+            <span
+              class="key-status"
+              :class="{ 'key-active': activeEncryptionContext }"
+            >
               {{
                 activeEncryptionContext
                   ? "Ready this session"
@@ -1390,7 +1520,10 @@ function getErrorMessage(error: unknown): string {
           </div>
 
           <p class="helper-text">
-            A passphrase will protect encrypted GitHub files. More than 20 characters is recommended; the generated key uses 32 random characters. The current local working copy stays in browser storage, and deleting a saved key does not erase it or change GitHub.
+            A passphrase will protect encrypted GitHub files. More than 20
+            characters is recommended; the generated key uses 32 random
+            characters. The current local working copy stays in browser storage,
+            and deleting a saved key does not erase it or change GitHub.
           </p>
 
           <div class="key-entry">
@@ -1425,7 +1558,10 @@ function getErrorMessage(error: unknown): string {
           </div>
 
           <div v-if="generatedPassphrase" class="generated-key" role="status">
-            <p>Save this passphrase somewhere safe. It cannot be recovered if lost.</p>
+            <p>
+              Save this passphrase somewhere safe. It cannot be recovered if
+              lost.
+            </p>
             <code>{{ generatedPassphrase }}</code>
             <button
               class="text-button"
@@ -1446,7 +1582,8 @@ function getErrorMessage(error: unknown): string {
             <span>Remember this passphrase on this device for convenience</span>
           </label>
           <p class="helper-text">
-            A locally remembered passphrase is readable by anyone with access to this browser profile.
+            A locally remembered passphrase is readable by anyone with access to
+            this browser profile.
           </p>
 
           <p v-if="encryptionNotice" class="save-notice" role="status">
@@ -1482,7 +1619,8 @@ function getErrorMessage(error: unknown): string {
 
           <div v-if="storedEncryptionKeyAvailable" class="delete-key-warning">
             <p>
-              Deleting the locally stored encryption key may make the database inaccessible unless the key is available elsewhere.
+              Deleting the locally stored encryption key may make the database
+              inaccessible unless the key is available elsewhere.
             </p>
             <button
               class="text-button text-danger"
@@ -1493,12 +1631,18 @@ function getErrorMessage(error: unknown): string {
               Delete locally stored key
             </button>
           </div>
-          <p v-if="encryptionError" class="form-error" role="alert">{{ encryptionError }}</p>
+          <p v-if="encryptionError" class="form-error" role="alert">
+            {{ encryptionError }}
+          </p>
         </section>
       </section>
     </div>
 
-    <div v-if="qrImage" class="modal-backdrop qr-backdrop" @click.self="closeQrCode">
+    <div
+      v-if="qrImage"
+      class="modal-backdrop qr-backdrop"
+      @click.self="closeQrCode"
+    >
       <section
         class="modal-panel qr-panel"
         role="dialog"
@@ -1510,20 +1654,36 @@ function getErrorMessage(error: unknown): string {
             <p class="eyebrow">Device transfer</p>
             <h2 id="qr-title">{{ qrTitle }}</h2>
           </div>
-          <button class="icon-button" type="button" aria-label="Close QR code" @click="closeQrCode">
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Close QR code"
+            @click="closeQrCode"
+          >
             ×
           </button>
         </header>
-        <img class="qr-image" :src="qrImage" :alt="`QR code containing ${qrTitle}`" />
+        <img
+          class="qr-image"
+          :src="qrImage"
+          :alt="`QR code containing ${qrTitle}`"
+        />
         <p v-if="qrSensitive" class="qr-warning" role="alert">
-          Anyone who scans or photographs this code can use your GitHub access token.
-          It is not uploaded or saved by Daymark.
+          Anyone who scans or photographs this code can use your GitHub access
+          token. It is not uploaded or saved by Daymark.
         </p>
         <p v-else class="helper-text">
-          This code contains only the GitHub repository URL. It does not contain an access token or encryption key.
+          This code contains only the GitHub repository URL. It does not contain
+          an access token or encryption key.
         </p>
         <footer class="modal-actions">
-          <button class="button button-quiet" type="button" @click="closeQrCode">Close</button>
+          <button
+            class="button button-quiet"
+            type="button"
+            @click="closeQrCode"
+          >
+            Close
+          </button>
         </footer>
       </section>
     </div>

@@ -17,10 +17,20 @@ import { createId } from "../utils/ids";
 import { createTracker, sameTrackerMetadata } from "../services/trackers";
 import type { Event } from "../types/event";
 import type { LocalEventRecord } from "../types/localDatabase";
-import type { NumericAggregation, Tracker, TrackerType } from "../types/tracker";
+import type {
+  NumericAggregation,
+  Tracker,
+  TrackerType,
+} from "../types/tracker";
 
 type ImportMode = "json" | "text";
-type JsonEventAction = "add" | "skip" | "keep" | "new-id" | "cancel" | "unresolved";
+type JsonEventAction =
+  | "add"
+  | "skip"
+  | "keep"
+  | "new-id"
+  | "cancel"
+  | "unresolved";
 
 interface JsonTrackerChoice extends JsonImportTracker {
   targetId: string;
@@ -97,12 +107,14 @@ const unresolvedTextRows = computed(() =>
   }),
 );
 const acceptedJsonEvents = computed(() =>
-  jsonEventChoices.value.some((choice) =>
-    choice.action === "add" || choice.action === "new-id",
+  jsonEventChoices.value.some(
+    (choice) => choice.action === "add" || choice.action === "new-id",
   ),
 );
 const acceptedTextEvents = computed(() =>
-  validPlainRows.value.some((row) => selectedPlainRows.value[plainRows.value.indexOf(row)]),
+  validPlainRows.value.some(
+    (row) => selectedPlainRows.value[plainRows.value.indexOf(row)],
+  ),
 );
 const canApply = computed(() => {
   if (!previewReady.value || props.saving) {
@@ -160,7 +172,8 @@ function createPreview(): void {
   selectedPlainRows.value = [];
 
   if (!input.value.trim()) {
-    parseError.value = "Choose a file or paste data before reviewing the import.";
+    parseError.value =
+      "Choose a file or paste data before reviewing the import.";
     return;
   }
 
@@ -169,9 +182,13 @@ function createPreview(): void {
       const draft = parseJsonImport(input.value);
       jsonIssues.value = draft.issues;
       jsonTrackerChoices.value = draft.trackers.map((item) => {
-        const existing = props.trackers.find((tracker) => tracker.id === item.tracker.id);
+        const existing = props.trackers.find(
+          (tracker) => tracker.id === item.tracker.id,
+        );
         const targetId = existing
-          ? (sameTrackerMetadata(existing, item.tracker) ? existing.id : "")
+          ? sameTrackerMetadata(existing, item.tracker)
+            ? existing.id
+            : ""
           : "__import__";
         return { ...item, targetId, originalIdAvailable: !existing };
       });
@@ -205,8 +222,10 @@ function createPreview(): void {
             note: "This event ID has different contents.",
             conflict: true,
             conflictingEvent: local ?? previouslyImported,
-            conflictingEventStatus: localRecord?.status ??
-              draft.events.find((event) => event.event === previouslyImported)?.syncStatus,
+            conflictingEventStatus:
+              localRecord?.status ??
+              draft.events.find((event) => event.event === previouslyImported)
+                ?.syncStatus,
             conflictingEventSource: local
               ? "Existing local event"
               : "Earlier imported event",
@@ -255,7 +274,9 @@ function getPlainMappingError(
       return "Choose an aggregation mode for the numeric tracker.";
     }
   } else {
-    trackerType = props.trackers.find((tracker) => tracker.id === mapping.targetId)?.type ?? "";
+    trackerType =
+      props.trackers.find((tracker) => tracker.id === mapping.targetId)?.type ??
+      "";
   }
   return trackerType === row.type
     ? ""
@@ -280,19 +301,26 @@ function getPlainRowMessage(row: PlainTextEventDraft): string {
   return "Ready to import as pending.";
 }
 
-function isPossibleDuplicate(row: PlainTextEventDraft, trackerId: string): boolean {
-  if (props.events.some(({ event }) =>
-    event.trackerId === trackerId && matchesPlainTextEvent(row, event),
-  )) {
+function isPossibleDuplicate(
+  row: PlainTextEventDraft,
+  trackerId: string,
+): boolean {
+  if (
+    props.events.some(
+      ({ event }) =>
+        event.trackerId === trackerId && matchesPlainTextEvent(row, event),
+    )
+  ) {
     return true;
   }
 
   const rowIndex = plainRows.value.indexOf(row);
   const target = getPlainTargetIdentity(row.label);
-  return validPlainRows.value.some((candidate) =>
-    plainRows.value.indexOf(candidate) < rowIndex &&
-    getPlainTargetIdentity(candidate.label) === target &&
-    matchesPlainTextDraft(row, candidate),
+  return validPlainRows.value.some(
+    (candidate) =>
+      plainRows.value.indexOf(candidate) < rowIndex &&
+      getPlainTargetIdentity(candidate.label) === target &&
+      matchesPlainTextDraft(row, candidate),
   );
 }
 
@@ -301,9 +329,7 @@ function getPlainTargetIdentity(label: string): string {
   if (!mapping) {
     return "";
   }
-  return mapping.targetId === "__create__"
-    ? `new:${label}`
-    : mapping.targetId;
+  return mapping.targetId === "__create__" ? `new:${label}` : mapping.targetId;
 }
 
 function matchesPlainTextEvent(
@@ -358,7 +384,8 @@ function formatEventContents(event: Event | undefined): string {
 }
 
 function countJsonActions(action: JsonEventAction): number {
-  return jsonEventChoices.value.filter((choice) => choice.action === action).length;
+  return jsonEventChoices.value.filter((choice) => choice.action === action)
+    .length;
 }
 
 function applyImport(): void {
@@ -366,7 +393,8 @@ function applyImport(): void {
     return;
   }
   try {
-    const result = mode.value === "json" ? buildJsonImport() : buildPlainTextImport();
+    const result =
+      mode.value === "json" ? buildJsonImport() : buildPlainTextImport();
     emit("apply", result.trackers, result.events);
   } catch (error) {
     parseError.value = errorMessage(error);
@@ -392,9 +420,13 @@ function buildJsonImport(): { trackers: Tracker[]; events: Event[] } {
       continue;
     }
     if (choice.targetId) {
-      const target = props.trackers.find((tracker) => tracker.id === choice.targetId);
+      const target = props.trackers.find(
+        (tracker) => tracker.id === choice.targetId,
+      );
       if (!target || target.type !== choice.tracker.type) {
-        throw new Error(`Tracker mapping for “${choice.tracker.label}” is no longer valid.`);
+        throw new Error(
+          `Tracker mapping for “${choice.tracker.label}” is no longer valid.`,
+        );
       }
       trackerIdMap.set(choice.tracker.id, target.id);
     }
@@ -407,7 +439,9 @@ function buildJsonImport(): { trackers: Tracker[]; events: Event[] } {
     }
     const targetTrackerId = trackerIdMap.get(choice.event.trackerId);
     if (!targetTrackerId) {
-      throw new Error(`Tracker mapping for event ${choice.event.id} is unresolved.`);
+      throw new Error(
+        `Tracker mapping for event ${choice.event.id} is unresolved.`,
+      );
     }
     importedEvents.push({
       ...choice.event,
@@ -445,17 +479,18 @@ function buildPlainTextImport(): { trackers: Tracker[]; events: Event[] } {
     let trackerId = trackerIdByLabel.get(row.label);
     if (!trackerId) {
       if (mapping.targetId === "__create__") {
-        const definition = mapping.newType === "numeric"
-          ? {
-              type: "numeric" as const,
-              label: row.label,
-              aggregation: mapping.aggregation as NumericAggregation,
-              ...(mapping.unit.trim() ? { unit: mapping.unit.trim() } : {}),
-            }
-          : {
-              type: mapping.newType as Exclude<TrackerType, "numeric">,
-              label: row.label,
-            };
+        const definition =
+          mapping.newType === "numeric"
+            ? {
+                type: "numeric" as const,
+                label: row.label,
+                aggregation: mapping.aggregation as NumericAggregation,
+                ...(mapping.unit.trim() ? { unit: mapping.unit.trim() } : {}),
+              }
+            : {
+                type: mapping.newType as Exclude<TrackerType, "numeric">,
+                label: row.label,
+              };
         const tracker = createTracker(definition);
         trackerId = tracker.id;
         trackersToAdd.push(tracker);
@@ -467,8 +502,14 @@ function buildPlainTextImport(): { trackers: Tracker[]; events: Event[] } {
 
     if (row.type === "timestamp" && row.timestamp) {
       importedEvents.push(createTimestampEvent(trackerId, row.timestamp));
-    } else if (row.type === "numeric" && row.timestamp && row.value !== undefined) {
-      importedEvents.push(createNumericEvent(trackerId, row.value, row.timestamp));
+    } else if (
+      row.type === "numeric" &&
+      row.timestamp &&
+      row.value !== undefined
+    ) {
+      importedEvents.push(
+        createNumericEvent(trackerId, row.value, row.timestamp),
+      );
     } else if (row.type === "timerange" && row.start && row.end) {
       importedEvents.push(
         createTimerangeEvent(trackerId, [{ start: row.start, end: row.end }]),
@@ -479,7 +520,9 @@ function buildPlainTextImport(): { trackers: Tracker[]; events: Event[] } {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The import could not be completed.";
+  return error instanceof Error
+    ? error.message
+    : "The import could not be completed.";
 }
 </script>
 
@@ -496,20 +539,30 @@ function errorMessage(error: unknown): string {
           <p class="eyebrow">Data portability</p>
           <h2 id="import-title">Import data</h2>
         </div>
-        <button class="icon-button" type="button" aria-label="Close import" @click="emit('cancel')">
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="Close import"
+          @click="emit('cancel')"
+        >
           ×
         </button>
       </header>
 
       <p class="helper-text">
-        Imports are validated before changes are saved. Confirmed records are pending and will not sync automatically.
+        Imports are validated before changes are saved. Confirmed records are
+        pending and will not sync automatically.
       </p>
       <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
 
       <div class="import-source-controls">
         <label class="analysis-control">
           <span>Format</span>
-          <select v-model="mode" aria-label="Import format" @change="previewReady = false">
+          <select
+            v-model="mode"
+            aria-label="Import format"
+            @change="previewReady = false"
+          >
             <option value="json">Daymark JSON export</option>
             <option value="text">Plain text events</option>
           </select>
@@ -518,20 +571,30 @@ function errorMessage(error: unknown): string {
           <span>Choose a file</span>
           <input
             type="file"
-            :accept="mode === 'json' ? '.json,application/json' : '.txt,text/plain'"
+            :accept="
+              mode === 'json' ? '.json,application/json' : '.txt,text/plain'
+            "
             aria-label="Select import file"
             @change="handleFileChange"
           />
         </label>
       </div>
-      <p v-if="fileName" class="muted import-filename">Selected: {{ fileName }}</p>
+      <p v-if="fileName" class="muted import-filename">
+        Selected: {{ fileName }}
+      </p>
       <label class="import-input-label">
-        <span>{{ mode === "json" ? "JSON export content" : "One event per line" }}</span>
+        <span>{{
+          mode === "json" ? "JSON export content" : "One event per line"
+        }}</span>
         <textarea
           v-model="input"
           rows="6"
           aria-label="Import content"
-          :placeholder="mode === 'json' ? 'Choose a JSON file or paste its contents' : 'Medication 2026-12-01T08:00:00Z'"
+          :placeholder="
+            mode === 'json'
+              ? 'Choose a JSON file or paste its contents'
+              : 'Medication 2026-12-01T08:00:00Z'
+          "
           @input="previewReady = false"
         ></textarea>
       </label>
@@ -542,12 +605,19 @@ function errorMessage(error: unknown): string {
 
       <section v-if="previewReady" class="import-preview" aria-live="polite">
         <h3>Preview</h3>
-        <ul v-if="jsonIssues.length" class="import-issues" aria-label="Invalid records">
+        <ul
+          v-if="jsonIssues.length"
+          class="import-issues"
+          aria-label="Invalid records"
+        >
           <li v-for="(issue, index) in jsonIssues" :key="index">{{ issue }}</li>
         </ul>
 
         <template v-if="mode === 'json'">
-          <section v-if="jsonTrackerChoices.length" class="import-preview-section">
+          <section
+            v-if="jsonTrackerChoices.length"
+            class="import-preview-section"
+          >
             <h4>Trackers</h4>
             <div
               v-for="choice in jsonTrackerChoices"
@@ -563,10 +633,14 @@ function errorMessage(error: unknown): string {
                 :aria-label="`Map imported tracker ${choice.tracker.label}`"
               >
                 <option value="">Choose how to import</option>
-                <option v-if="choice.originalIdAvailable" value="__import__">Import with original ID</option>
+                <option v-if="choice.originalIdAvailable" value="__import__">
+                  Import with original ID
+                </option>
                 <option value="__new__">Import with a new ID</option>
                 <option
-                  v-for="tracker in trackers.filter((item) => item.type === choice.tracker.type)"
+                  v-for="tracker in trackers.filter(
+                    (item) => item.type === choice.tracker.type,
+                  )"
                   :key="tracker.id"
                   :value="tracker.id"
                 >
@@ -576,7 +650,10 @@ function errorMessage(error: unknown): string {
             </div>
           </section>
 
-          <section v-if="jsonEventChoices.length" class="import-preview-section">
+          <section
+            v-if="jsonEventChoices.length"
+            class="import-preview-section"
+          >
             <h4>Events</h4>
             <div
               v-for="choice in jsonEventChoices"
@@ -584,12 +661,18 @@ function errorMessage(error: unknown): string {
               class="import-choice"
             >
               <span>
-                {{ choice.trackerLabel }} · {{ choice.event.type }} · {{ choice.event.id }}
-                <small>{{ choice.note || `Revision ${choice.event.revision}; source status ${choice.syncStatus}.` }}</small>
+                {{ choice.trackerLabel }} · {{ choice.event.type }} ·
+                {{ choice.event.id }}
+                <small>{{
+                  choice.note ||
+                  `Revision ${choice.event.revision}; source status ${choice.syncStatus}.`
+                }}</small>
               </span>
               <div v-if="choice.conflict" class="import-event-conflict">
                 <p>
-                  <strong>Incoming, revision {{ choice.event.revision }}:</strong>
+                  <strong
+                    >Incoming, revision {{ choice.event.revision }}:</strong
+                  >
                   {{ formatEventContents(choice.event) }}
                 </p>
                 <p>
@@ -597,8 +680,8 @@ function errorMessage(error: unknown): string {
                     {{ choice.conflictingEventSource }}, revision
                     {{ choice.conflictingEvent?.revision }}
                     <template v-if="choice.conflictingEventStatus">
-                      ({{ choice.conflictingEventStatus }})
-                    </template>:
+                      ({{ choice.conflictingEventStatus }}) </template
+                    >:
                   </strong>
                   {{ formatEventContents(choice.conflictingEvent) }}
                 </p>
@@ -623,18 +706,29 @@ function errorMessage(error: unknown): string {
               </select>
             </div>
           </section>
-          <p v-if="!jsonTrackerChoices.length && !jsonEventChoices.length" class="muted">
+          <p
+            v-if="!jsonTrackerChoices.length && !jsonEventChoices.length"
+            class="muted"
+          >
             No valid records were found. Review the issues above.
           </p>
-          <p v-if="countJsonActions('add') + countJsonActions('new-id') > 0" class="count-pill">
-            {{ countJsonActions("add") + countJsonActions("new-id") }} events will be added pending.
+          <p
+            v-if="countJsonActions('add') + countJsonActions('new-id') > 0"
+            class="count-pill"
+          >
+            {{ countJsonActions("add") + countJsonActions("new-id") }} events
+            will be added pending.
           </p>
         </template>
 
         <template v-else>
           <section v-if="plainMappings.length" class="import-preview-section">
             <h4>Map event names</h4>
-            <div v-for="mapping in plainMappings" :key="mapping.label" class="import-choice">
+            <div
+              v-for="mapping in plainMappings"
+              :key="mapping.label"
+              class="import-choice"
+            >
               <strong>{{ mapping.label }}</strong>
               <select
                 v-model="mapping.targetId"
@@ -642,7 +736,11 @@ function errorMessage(error: unknown): string {
               >
                 <option value="">Choose a tracker</option>
                 <option value="__create__">Create a new tracker…</option>
-                <option v-for="tracker in trackers" :key="tracker.id" :value="tracker.id">
+                <option
+                  v-for="tracker in trackers"
+                  :key="tracker.id"
+                  :value="tracker.id"
+                >
                   {{ tracker.label }} · {{ tracker.type }}
                 </option>
               </select>
@@ -693,19 +791,37 @@ function errorMessage(error: unknown): string {
                   :disabled="Boolean(row.issue)"
                   :aria-label="`Import line ${row.row}`"
                 />
-                <span>Line {{ row.row }} · {{ row.label || "Invalid event" }}</span>
+                <span
+                  >Line {{ row.row }} · {{ row.label || "Invalid event" }}</span
+                >
               </label>
-              <span class="import-row-message" :class="{ 'import-row-invalid': row.issue || (getPlainMapping(row.label) && getPlainMappingError(row, getPlainMapping(row.label)!)) }">
+              <span
+                class="import-row-message"
+                :class="{
+                  'import-row-invalid':
+                    row.issue ||
+                    (getPlainMapping(row.label) &&
+                      getPlainMappingError(row, getPlainMapping(row.label)!)),
+                }"
+              >
                 {{ getPlainRowMessage(row) }}
               </span>
             </div>
-            <p v-if="plainRows.length === 0" class="muted">No event rows were found.</p>
+            <p v-if="plainRows.length === 0" class="muted">
+              No event rows were found.
+            </p>
           </section>
         </template>
       </section>
 
       <footer class="modal-actions">
-        <button class="button button-quiet" type="button" @click="emit('cancel')">Cancel</button>
+        <button
+          class="button button-quiet"
+          type="button"
+          @click="emit('cancel')"
+        >
+          Cancel
+        </button>
         <button
           class="button button-primary"
           type="button"

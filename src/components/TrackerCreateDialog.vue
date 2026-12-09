@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import type { NewTracker, NumericAggregation, TrackerType } from "../types/tracker";
+import type {
+  NewTracker,
+  NumericAggregation,
+  TrackerType,
+} from "../types/tracker";
 
 const props = withDefaults(
   defineProps<{ open: boolean; saveError?: string; disabled?: boolean }>(),
@@ -65,7 +69,12 @@ function submit(): void {
           <p class="eyebrow">New tracker</p>
           <h2 id="create-tracker-title">What would you like to track?</h2>
         </div>
-        <button class="icon-button" type="button" aria-label="Close" @click="emit('cancel')">
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="Close"
+          @click="emit('cancel')"
+        >
           ×
         </button>
       </header>
@@ -73,18 +82,29 @@ function submit(): void {
       <form class="form-stack" @submit.prevent="submit">
         <label>
           Tracker name
-          <input v-model="label" autofocus maxlength="80" placeholder="e.g. Exercise" required />
+          <input
+            v-model="label"
+            autofocus
+            maxlength="80"
+            placeholder="e.g. Exercise"
+            required
+          />
         </label>
 
         <fieldset class="type-picker">
           <legend>Type</legend>
           <label class="choice-card">
             <input v-model="type" type="radio" value="timestamp" />
-            <span><strong>Timestamp</strong><small>Record an occurrence</small></span>
+            <span
+              ><strong>Timestamp</strong
+              ><small>Record an occurrence</small></span
+            >
           </label>
           <label class="choice-card">
             <input v-model="type" type="radio" value="timerange" />
-            <span><strong>Timerange</strong><small>Track active time</small></span>
+            <span
+              ><strong>Timerange</strong><small>Track active time</small></span
+            >
           </label>
           <label class="choice-card">
             <input v-model="type" type="radio" value="numeric" />
@@ -106,7 +126,11 @@ function submit(): void {
           </label>
           <label>
             Unit <span class="optional">Optional</span>
-            <input v-model="unit" maxlength="24" placeholder="e.g. kg, ml, °C" />
+            <input
+              v-model="unit"
+              maxlength="24"
+              placeholder="e.g. kg, ml, °C"
+            />
           </label>
         </template>
 
@@ -114,8 +138,18 @@ function submit(): void {
           {{ error || saveError }}
         </p>
         <footer class="modal-actions">
-          <button class="button button-quiet" type="button" @click="emit('cancel')">Cancel</button>
-          <button class="button button-primary" type="submit" :disabled="disabled">
+          <button
+            class="button button-quiet"
+            type="button"
+            @click="emit('cancel')"
+          >
+            Cancel
+          </button>
+          <button
+            class="button button-primary"
+            type="submit"
+            :disabled="disabled"
+          >
             Create tracker
           </button>
         </footer>

@@ -1,7 +1,6 @@
 import { shallowRef } from "vue";
 import type { Event } from "../types/event";
 import type {
-  LocalActivityEntry,
   LocalDatabaseState,
   LocalEventRecord,
   LocalEventUpdate,
@@ -24,9 +23,8 @@ import {
 } from "../services/timerSession";
 import { createDatabaseSnapshot } from "../services/database";
 import { createId } from "../utils/ids";
-import { assertUtcTimestamp, toUtcIsoString } from "../utils/dates";
+import { assertUtcTimestamp } from "../utils/dates";
 import type { DatabaseSnapshot } from "../types/database";
-import { serializeDatabase } from "../services/database";
 
 export class LocalDatabaseStore {
   readonly state = shallowRef<LocalDatabaseState | null>(null);

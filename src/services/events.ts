@@ -1,5 +1,5 @@
 import type { Event, TimerSegment, TimerangeEvent } from "../types/event";
-import { assertUtcTimestamp, toUtcIsoString } from "../utils/dates";
+import { toUtcIsoString } from "../utils/dates";
 import { createId } from "../utils/ids";
 import { validateEvent } from "./validation";
 

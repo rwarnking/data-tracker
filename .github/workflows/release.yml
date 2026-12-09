@@ -1,3 +1,4 @@
+---
 name: Release
 
 on:
@@ -22,13 +23,16 @@ jobs:
         id: previoustag
         shell: bash
         run: |
-          previous_tag="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+a?$' | head -n 1 || true)"
+          previous_tag="$(
+            git tag --list 'v*' --sort=-version:refname |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+a?$' | head -n 1 || true
+          )"
           previous_major=0
           if [[ -n "$previous_tag" ]]; then
             previous_major="${previous_tag#v}"
             previous_major="${previous_major%%.*}"
             if ! [[ "$previous_major" =~ ^[0-9]+$ ]]; then
-              echo "::error::Could not parse previous release tag: $previous_tag"
+              echo "::error::Invalid previous release tag: $previous_tag"
               exit 1
             fi
           fi

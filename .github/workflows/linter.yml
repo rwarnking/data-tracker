@@ -1,3 +1,4 @@
+---
 name: Linter
 
 on:
@@ -21,6 +22,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Lint codebase
         uses: super-linter/super-linter/slim@v8.3.2
         env:
@@ -34,5 +44,6 @@ jobs:
           VALIDATE_JSON: true
           VALIDATE_MARKDOWN: true
           VALIDATE_TYPESCRIPT_ES: true
+          TYPESCRIPT_ES_CONFIG_FILE: eslint.typescript.config.mjs
           VALIDATE_VUE_PRETTIER: true
           VALIDATE_YAML: true

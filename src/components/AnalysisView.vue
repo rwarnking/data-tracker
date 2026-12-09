@@ -13,10 +13,7 @@ import {
   type AnalysisGranularity,
   type HeatmapCell,
 } from "../services/analysis";
-import {
-  createBarChartSvg,
-  createHeatmapSvg,
-} from "../services/analysisSvg";
+import { createBarChartSvg, createHeatmapSvg } from "../services/analysisSvg";
 import type { Event } from "../types/event";
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone, getZonedCalendarDate } from "../utils/dates";
@@ -115,9 +112,7 @@ const barPoints = computed(() => {
     0,
   );
   const scaleMaximum = maximum === minimum ? maximum + 1 : maximum;
-  const yScale = scaleLinear()
-    .domain([minimum, scaleMaximum])
-    .range([100, 0]);
+  const yScale = scaleLinear().domain([minimum, scaleMaximum]).range([100, 0]);
   const zeroPosition = yScale(0);
 
   return buckets.map((bucket) => {
@@ -132,20 +127,26 @@ const barPoints = computed(() => {
     };
   });
 });
-const selectedHeatmapCell = computed(
-  () => {
-    if (!heatmapSelectedDate.value) {
-      return null;
-    }
-    return heatmapCells.value.find((cell) => cell.date === heatmapSelectedDate.value) ?? null;
-  },
-);
+const selectedHeatmapCell = computed(() => {
+  if (!heatmapSelectedDate.value) {
+    return null;
+  }
+  return (
+    heatmapCells.value.find(
+      (cell) => cell.date === heatmapSelectedDate.value,
+    ) ?? null
+  );
+});
 const selectedBarBucket = computed(
   () =>
-    barResult.value.buckets.find((bucket) => bucket.key === barSelectedKey.value) ?? null,
+    barResult.value.buckets.find(
+      (bucket) => bucket.key === barSelectedKey.value,
+    ) ?? null,
 );
 const selectedBucket = computed(() =>
-  viewMode.value === "heatmap" ? selectedHeatmapCell.value : selectedBarBucket.value,
+  viewMode.value === "heatmap"
+    ? selectedHeatmapCell.value
+    : selectedBarBucket.value,
 );
 
 watch(
@@ -236,21 +237,22 @@ function getBucketAccessibleLabel(bucket: AnalysisBucket): string {
   if (!tracker) {
     return "";
   }
-  const dateRange = bucket.startDate === bucket.endDate
-    ? formatCalendarDateLabel(bucket.startDate, {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      })
-    : `${formatCalendarDateLabel(bucket.startDate, {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      })} to ${formatCalendarDateLabel(bucket.endDate, {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      })}`;
+  const dateRange =
+    bucket.startDate === bucket.endDate
+      ? formatCalendarDateLabel(bucket.startDate, {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        })
+      : `${formatCalendarDateLabel(bucket.startDate, {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        })} to ${formatCalendarDateLabel(bucket.endDate, {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        })}`;
   return `${dateRange}: ${formatAnalysisValue(tracker, bucket.value)}`;
 }
 
@@ -301,13 +303,14 @@ function downloadSvg(): void {
     return;
   }
   try {
-    const svg = viewMode.value === "heatmap"
-      ? createHeatmapSvg(tracker, visibleMonthLabel.value, heatmapCells.value)
-      : createBarChartSvg(
-          tracker,
-          barResult.value.buckets,
-          barGranularity.value,
-        );
+    const svg =
+      viewMode.value === "heatmap"
+        ? createHeatmapSvg(tracker, visibleMonthLabel.value, heatmapCells.value)
+        : createBarChartSvg(
+            tracker,
+            barResult.value.buckets,
+            barGranularity.value,
+          );
     if (viewMode.value === "bars" && barResult.value.error) {
       throw new Error(barResult.value.error);
     }
@@ -315,18 +318,20 @@ function downloadSvg(): void {
     const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
-    const trackerName = tracker.label
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^-|-$/g, "") || "tracker";
+    const trackerName =
+      tracker.label
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-|-$/g, "") || "tracker";
     anchor.href = url;
     anchor.download = `daymark-${trackerName}-${viewMode.value}.svg`;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   } catch (error) {
-    svgExportError.value = error instanceof Error
-      ? error.message
-      : "Could not export the analysis graphic.";
+    svgExportError.value =
+      error instanceof Error
+        ? error.message
+        : "Could not export the analysis graphic.";
   }
 }
 </script>
@@ -336,14 +341,25 @@ function downloadSvg(): void {
     <header v-if="trackers.length > 0" class="analysis-toolbar">
       <label class="analysis-control">
         <span>Tracker</span>
-        <select v-model="selectedTrackerId" aria-label="Select tracker for analysis">
-          <option v-for="tracker in trackers" :key="tracker.id" :value="tracker.id">
+        <select
+          v-model="selectedTrackerId"
+          aria-label="Select tracker for analysis"
+        >
+          <option
+            v-for="tracker in trackers"
+            :key="tracker.id"
+            :value="tracker.id"
+          >
             {{ tracker.label }} · {{ tracker.type }}
           </option>
         </select>
       </label>
 
-      <div class="analysis-view-switch" role="group" aria-label="Analysis visualization">
+      <div
+        class="analysis-view-switch"
+        role="group"
+        aria-label="Analysis visualization"
+      >
         <button
           type="button"
           :aria-pressed="viewMode === 'heatmap'"
@@ -371,24 +387,38 @@ function downloadSvg(): void {
     <div v-if="trackers.length === 0" class="empty-card analysis-empty">
       <span class="empty-icon">◌</span>
       <h2>No trackers to analyze</h2>
-      <p class="muted">Create a tracker and record data to see local analysis.</p>
+      <p class="muted">
+        Create a tracker and record data to see local analysis.
+      </p>
     </div>
 
     <template v-else-if="selectedTracker">
-      <section v-if="viewMode === 'heatmap'" class="analysis-panel" aria-label="Monthly heatmap">
+      <section
+        v-if="viewMode === 'heatmap'"
+        class="analysis-panel"
+        aria-label="Monthly heatmap"
+      >
         <header class="analysis-panel-heading">
           <div>
             <h2>{{ selectedTracker.label }}</h2>
             <p class="muted">Each day is shown in {{ timezone }} time.</p>
           </div>
           <div class="month-navigation" aria-label="Heatmap month navigation">
-            <button type="button" aria-label="Previous month" @click="changeMonth(-1)">
+            <button
+              type="button"
+              aria-label="Previous month"
+              @click="changeMonth(-1)"
+            >
               <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
                 <path d="m14 6-6 6 6 6" />
               </svg>
             </button>
             <h3 aria-live="polite">{{ visibleMonthLabel }}</h3>
-            <button type="button" aria-label="Next month" @click="changeMonth(1)">
+            <button
+              type="button"
+              aria-label="Next month"
+              @click="changeMonth(1)"
+            >
               <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
                 <path d="m10 6 6 6-6 6" />
               </svg>
@@ -397,13 +427,24 @@ function downloadSvg(): void {
         </header>
 
         <div class="heatmap-weekdays" aria-hidden="true">
-          <span v-for="weekday in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="weekday">
+          <span
+            v-for="weekday in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']"
+            :key="weekday"
+          >
             {{ weekday }}
           </span>
         </div>
-        <div class="analysis-heatmap" role="group" :aria-label="`${visibleMonthLabel} daily values`">
+        <div
+          class="analysis-heatmap"
+          role="group"
+          :aria-label="`${visibleMonthLabel} daily values`"
+        >
           <template v-for="cell in heatmapCells" :key="cell.key">
-            <span v-if="!cell.date" class="heatmap-empty-cell" aria-hidden="true"></span>
+            <span
+              v-if="!cell.date"
+              class="heatmap-empty-cell"
+              aria-hidden="true"
+            ></span>
             <button
               v-else
               class="heatmap-day"
@@ -431,7 +472,11 @@ function downloadSvg(): void {
           <span class="heatmap-legend-negative">Negative values use red.</span>
         </div>
 
-        <section v-if="selectedHeatmapCell" class="analysis-details" aria-live="polite">
+        <section
+          v-if="selectedHeatmapCell"
+          class="analysis-details"
+          aria-live="polite"
+        >
           <header class="analysis-details-heading">
             <div>
               <h3>
@@ -445,17 +490,27 @@ function downloadSvg(): void {
               </h3>
               <p class="muted">{{ getSelectedSummary(selectedHeatmapCell) }}</p>
             </div>
-            <span class="count-pill">{{ getEventCountLabel(selectedHeatmapCell.eventCount) }}</span>
+            <span class="count-pill">{{
+              getEventCountLabel(selectedHeatmapCell.eventCount)
+            }}</span>
           </header>
-          <p v-if="selectedHeatmapCell.events.length === 0" class="muted analysis-no-events">
+          <p
+            v-if="selectedHeatmapCell.events.length === 0"
+            class="muted analysis-no-events"
+          >
             No events recorded on this day.
           </p>
           <ul v-else class="analysis-event-list">
             <li
-              v-for="event in [...selectedHeatmapCell.events].sort((a, b) => getEventSortTimestamp(a) - getEventSortTimestamp(b))"
+              v-for="event in [...selectedHeatmapCell.events].sort(
+                (a, b) => getEventSortTimestamp(a) - getEventSortTimestamp(b),
+              )"
               :key="event.id"
             >
-              <span class="analysis-event-marker" :class="`analysis-marker-${event.type}`"></span>
+              <span
+                class="analysis-event-marker"
+                :class="`analysis-marker-${event.type}`"
+              ></span>
               <span>{{ getEventDescription(event) }}</span>
             </li>
           </ul>
@@ -481,11 +536,19 @@ function downloadSvg(): void {
           </label>
           <label class="analysis-control">
             <span>From</span>
-            <input v-model="rangeStartDate" type="date" aria-label="Chart start date" />
+            <input
+              v-model="rangeStartDate"
+              type="date"
+              aria-label="Chart start date"
+            />
           </label>
           <label class="analysis-control">
             <span>To</span>
-            <input v-model="rangeEndDate" type="date" aria-label="Chart end date" />
+            <input
+              v-model="rangeEndDate"
+              type="date"
+              aria-label="Chart end date"
+            />
           </label>
         </div>
 
@@ -496,7 +559,11 @@ function downloadSvg(): void {
           No values in this date range.
         </div>
         <div v-else class="analysis-chart-scroll">
-          <div class="analysis-bar-grid" role="list" aria-label="Aggregated values">
+          <div
+            class="analysis-bar-grid"
+            role="list"
+            aria-label="Aggregated values"
+          >
             <article
               v-for="point in barPoints"
               :key="point.bucket.key"
@@ -521,29 +588,45 @@ function downloadSvg(): void {
                 <span class="analysis-bar-track" :style="point.style">
                   <span class="analysis-bar-fill"></span>
                 </span>
-                <span class="analysis-bar-label">{{ getBucketLabel(point.bucket) }}</span>
+                <span class="analysis-bar-label">{{
+                  getBucketLabel(point.bucket)
+                }}</span>
               </button>
             </article>
           </div>
         </div>
 
-        <section v-if="selectedBarBucket" class="analysis-details" aria-live="polite">
+        <section
+          v-if="selectedBarBucket"
+          class="analysis-details"
+          aria-live="polite"
+        >
           <header class="analysis-details-heading">
             <div>
               <h3>{{ getBucketAccessibleLabel(selectedBarBucket) }}</h3>
               <p class="muted">{{ getSelectedSummary(selectedBarBucket) }}</p>
             </div>
-            <span class="count-pill">{{ getEventCountLabel(selectedBarBucket.eventCount) }}</span>
+            <span class="count-pill">{{
+              getEventCountLabel(selectedBarBucket.eventCount)
+            }}</span>
           </header>
-          <p v-if="selectedBarBucket.events.length === 0" class="muted analysis-no-events">
+          <p
+            v-if="selectedBarBucket.events.length === 0"
+            class="muted analysis-no-events"
+          >
             No events recorded in this period.
           </p>
           <ul v-else class="analysis-event-list">
             <li
-              v-for="event in [...selectedBarBucket.events].sort((a, b) => getEventSortTimestamp(a) - getEventSortTimestamp(b))"
+              v-for="event in [...selectedBarBucket.events].sort(
+                (a, b) => getEventSortTimestamp(a) - getEventSortTimestamp(b),
+              )"
               :key="event.id"
             >
-              <span class="analysis-event-marker" :class="`analysis-marker-${event.type}`"></span>
+              <span
+                class="analysis-event-marker"
+                :class="`analysis-marker-${event.type}`"
+              ></span>
               <span>{{ getEventDescription(event) }}</span>
             </li>
           </ul>

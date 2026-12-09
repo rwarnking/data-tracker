@@ -8,7 +8,6 @@ import {
   parseEncryptionEnvelope,
   type EncryptionContext,
 } from "./encryption";
-import { createDatabaseSnapshot } from "./database";
 import type { DatabaseSnapshot } from "../types/database";
 import type { GitHubRepositoryAddress } from "../types/github";
 

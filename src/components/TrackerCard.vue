@@ -6,13 +6,16 @@ import type { TimerSession } from "../services/timerSession";
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone } from "../utils/dates";
 
-const props = withDefaults(defineProps<{
-  tracker: Tracker;
-  timezone: string;
-  events: LocalEventRecord[];
-  session?: TimerSession;
-  disabled?: boolean;
-}>(), { disabled: false });
+const props = withDefaults(
+  defineProps<{
+    tracker: Tracker;
+    timezone: string;
+    events: LocalEventRecord[];
+    session?: TimerSession;
+    disabled?: boolean;
+  }>(),
+  { disabled: false },
+);
 
 const emit = defineEmits<{
   track: [value?: number];
@@ -24,9 +27,11 @@ const numericValue = ref<string | number>("");
 const clock = ref(Date.now());
 let clockInterval: ReturnType<typeof setInterval> | undefined;
 
-const lastEvent = computed(() =>
-  [...props.events].sort((left, right) => eventTime(right.event) - eventTime(left.event))[0]
-    ?.event,
+const lastEvent = computed(
+  () =>
+    [...props.events].sort(
+      (left, right) => eventTime(right.event) - eventTime(left.event),
+    )[0]?.event,
 );
 
 const elapsedMilliseconds = computed(() => {
@@ -36,11 +41,13 @@ const elapsedMilliseconds = computed(() => {
     return 0;
   }
   const completed = session.segments.reduce(
-    (total, segment) => total + Date.parse(segment.end) - Date.parse(segment.start),
+    (total, segment) =>
+      total + Date.parse(segment.end) - Date.parse(segment.start),
     0,
   );
   return session.activeSegmentStart
-    ? completed + Math.max(0, clock.value - Date.parse(session.activeSegmentStart))
+    ? completed +
+        Math.max(0, clock.value - Date.parse(session.activeSegmentStart))
     : completed;
 });
 
@@ -92,7 +99,10 @@ function formatDuration(milliseconds: number): string {
 }
 
 function timeAgo(timestamp: number): string {
-  const elapsedSeconds = Math.max(0, Math.floor((clock.value - timestamp) / 1000));
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor((clock.value - timestamp) / 1000),
+  );
   if (elapsedSeconds < 60) {
     return "just now";
   }
@@ -127,30 +137,57 @@ function timeAgo(timestamp: number): string {
     </header>
 
     <template v-if="tracker.type === 'timerange'">
-      <div class="timer-display" aria-live="off">{{ formatDuration(elapsedMilliseconds) }}</div>
+      <div class="timer-display" aria-live="off">
+        {{ formatDuration(elapsedMilliseconds) }}
+      </div>
       <p v-if="sessionStart" class="muted timer-started">
         {{ session?.activeSegmentStart ? "Started" : "Paused" }}:
         {{ formatInTimeZone(sessionStart, timezone) }}
       </p>
       <div class="timer-actions">
         <template v-if="!session">
-          <button class="button button-primary" type="button" :disabled="disabled" @click="emit('timer', 'start')">
+          <button
+            class="button button-primary"
+            type="button"
+            :disabled="disabled"
+            @click="emit('timer', 'start')"
+          >
             Start
           </button>
         </template>
         <template v-else-if="session.activeSegmentStart">
-          <button class="button button-primary" type="button" :disabled="disabled" @click="emit('timer', 'pause')">
+          <button
+            class="button button-primary"
+            type="button"
+            :disabled="disabled"
+            @click="emit('timer', 'pause')"
+          >
             Pause
           </button>
-          <button class="button button-quiet" type="button" :disabled="disabled" @click="emit('timer', 'stop')">
+          <button
+            class="button button-quiet"
+            type="button"
+            :disabled="disabled"
+            @click="emit('timer', 'stop')"
+          >
             Stop
           </button>
         </template>
         <template v-else>
-          <button class="button button-primary" type="button" :disabled="disabled" @click="emit('timer', 'resume')">
+          <button
+            class="button button-primary"
+            type="button"
+            :disabled="disabled"
+            @click="emit('timer', 'resume')"
+          >
             Resume
           </button>
-          <button class="button button-quiet" type="button" :disabled="disabled" @click="emit('timer', 'stop')">
+          <button
+            class="button button-quiet"
+            type="button"
+            :disabled="disabled"
+            @click="emit('timer', 'stop')"
+          >
             Stop
           </button>
         </template>
@@ -159,7 +196,12 @@ function timeAgo(timestamp: number): string {
 
     <template v-else-if="tracker.type === 'numeric'">
       <label class="value-input">
-        <span>Value <span v-if="tracker.unit" class="muted">({{ tracker.unit }})</span></span>
+        <span
+          >Value
+          <span v-if="tracker.unit" class="muted"
+            >({{ tracker.unit }})</span
+          ></span
+        >
         <input
           v-model="numericValue"
           type="number"
@@ -180,14 +222,21 @@ function timeAgo(timestamp: number): string {
     </template>
 
     <template v-else>
-      <button class="button button-primary" type="button" :disabled="disabled" @click="track">
+      <button
+        class="button button-primary"
+        type="button"
+        :disabled="disabled"
+        @click="track"
+      >
         Track now
       </button>
     </template>
 
     <p v-if="lastEvent" class="last-tracked">
       <span class="muted">Last tracked</span>
-      <span>{{ formatInTimeZone(new Date(eventTime(lastEvent)).toISOString(), timezone) }}</span>
+      <span>{{
+        formatInTimeZone(new Date(eventTime(lastEvent)).toISOString(), timezone)
+      }}</span>
       <span class="muted">{{ timeAgo(eventTime(lastEvent)) }}</span>
     </p>
     <p v-else class="last-tracked muted">Nothing tracked yet</p>

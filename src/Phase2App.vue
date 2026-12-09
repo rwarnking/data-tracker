@@ -50,11 +50,17 @@ onMounted(async () => {
 });
 
 function eventsFor(trackerId: string) {
-  return state.value?.events.filter((record) => record.event.trackerId === trackerId) ?? [];
+  return (
+    state.value?.events.filter(
+      (record) => record.event.trackerId === trackerId,
+    ) ?? []
+  );
 }
 
 function sessionFor(trackerId: string): TimerSession | undefined {
-  return state.value?.timerSessions.find((session) => session.trackerId === trackerId);
+  return state.value?.timerSessions.find(
+    (session) => session.trackerId === trackerId,
+  );
 }
 
 function openManualEntry(tracker: Tracker): void {
@@ -68,9 +74,12 @@ function openManualEntry(tracker: Tracker): void {
 function openEditEvent(event: Event): void {
   appError.value = "";
   notice.value = "";
-  const tracker = state.value?.trackers.find((item) => item.id === event.trackerId);
+  const tracker = state.value?.trackers.find(
+    (item) => item.id === event.trackerId,
+  );
   if (!tracker) {
-    appError.value = "This event references a tracker that is not available locally.";
+    appError.value =
+      "This event references a tracker that is not available locally.";
     return;
   }
   selectedTracker.value = tracker;
@@ -127,7 +136,10 @@ async function handleTimerAction(
     } else {
       await store.stopTimer(trackerId);
     }
-    notice.value = action === "stop" ? "Timer stopped and saved locally." : "Timer state saved locally.";
+    notice.value =
+      action === "stop"
+        ? "Timer stopped and saved locally."
+        : "Timer state saved locally.";
   });
 }
 
@@ -156,7 +168,11 @@ async function deleteEvent(eventId: string): Promise<void> {
     appError.value = "Only pending local events can be deleted.";
     return;
   }
-  if (!window.confirm("Delete this pending event? It will be removed from the local working copy.")) {
+  if (
+    !window.confirm(
+      "Delete this pending event? It will be removed from the local working copy.",
+    )
+  ) {
     return;
   }
   await runSafely(async () => {
@@ -187,7 +203,9 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
 }
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The operation could not be completed.";
+  return error instanceof Error
+    ? error.message
+    : "The operation could not be completed.";
 }
 </script>
 
@@ -200,37 +218,70 @@ function getErrorMessage(error: unknown): string {
       </a>
 
       <nav class="primary-nav" aria-label="Primary navigation">
-        <button type="button" :class="{ active: activeView === 'tracking' }" @click="activeView = 'tracking'">
+        <button
+          type="button"
+          :class="{ active: activeView === 'tracking' }"
+          @click="activeView = 'tracking'"
+        >
           Tracking
         </button>
-        <button type="button" :class="{ active: activeView === 'history' }" @click="activeView = 'history'">
+        <button
+          type="button"
+          :class="{ active: activeView === 'history' }"
+          @click="activeView = 'history'"
+        >
           History
         </button>
-        <button type="button" :class="{ active: activeView === 'analysis' }" @click="activeView = 'analysis'">
+        <button
+          type="button"
+          :class="{ active: activeView === 'analysis' }"
+          @click="activeView = 'analysis'"
+        >
           Analysis
         </button>
       </nav>
 
-      <button class="settings-button" type="button" aria-label="Settings" @click="openSettings">
+      <button
+        class="settings-button"
+        type="button"
+        aria-label="Settings"
+        @click="openSettings"
+      >
         <span aria-hidden="true">⚙</span>
         <span class="settings-label">Settings</span>
       </button>
     </header>
 
     <main class="main-content">
-      <div v-if="loading" class="loading-state" role="status">Opening your local tracker…</div>
+      <div v-if="loading" class="loading-state" role="status">
+        Opening your local tracker…
+      </div>
 
-      <section v-else-if="appError && !state" class="storage-error" role="alert">
+      <section
+        v-else-if="appError && !state"
+        class="storage-error"
+        role="alert"
+      >
         <div class="empty-icon">!</div>
         <h1>Local data is unavailable</h1>
         <p>{{ appError }}</p>
-        <p class="muted">Your data has not been overwritten. Check browser storage access and reload.</p>
+        <p class="muted">
+          Your data has not been overwritten. Check browser storage access and
+          reload.
+        </p>
       </section>
 
       <template v-else-if="state">
         <div v-if="appError" class="inline-alert" role="alert">
           <span>{{ appError }}</span>
-          <button class="icon-button" type="button" aria-label="Dismiss error" @click="appError = ''">×</button>
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Dismiss error"
+            @click="appError = ''"
+          >
+            ×
+          </button>
         </div>
         <p v-if="notice" class="save-notice" role="status">{{ notice }}</p>
 
@@ -239,7 +290,8 @@ function getErrorMessage(error: unknown): string {
             <p class="eyebrow">{{ state.timezone }} · Saved on this device</p>
             <h1>{{ pageTitle }}</h1>
             <p class="muted page-subtitle">
-              Local changes stay available offline and remain pending until sync is added.
+              Local changes stay available offline and remain pending until sync
+              is added.
             </p>
           </div>
           <button
@@ -253,11 +305,21 @@ function getErrorMessage(error: unknown): string {
         </header>
 
         <section v-if="activeView === 'tracking'" class="tracker-list">
-          <div v-if="state.trackers.length === 0" class="empty-card welcome-card">
+          <div
+            v-if="state.trackers.length === 0"
+            class="empty-card welcome-card"
+          >
             <span class="empty-icon">✳</span>
             <h2>Start with one small thing</h2>
-            <p class="muted">Create a tracker for a moment, a timer, or a number you want to remember.</p>
-            <button class="button button-primary" type="button" @click="openCreateDialog">
+            <p class="muted">
+              Create a tracker for a moment, a timer, or a number you want to
+              remember.
+            </p>
+            <button
+              class="button button-primary"
+              type="button"
+              @click="openCreateDialog"
+            >
               Create your first tracker
             </button>
           </div>
@@ -288,7 +350,9 @@ function getErrorMessage(error: unknown): string {
         <section v-else class="empty-card analysis-placeholder">
           <span class="empty-icon">◌</span>
           <h2>Your patterns will appear here</h2>
-          <p class="muted">Analysis and visualizations are planned for a later phase.</p>
+          <p class="muted">
+            Analysis and visualizations are planned for a later phase.
+          </p>
         </section>
       </template>
     </main>
@@ -322,7 +386,11 @@ function getErrorMessage(error: unknown): string {
       @edit="saveEventEdit"
     />
 
-    <div v-if="settingsOpen && state" class="modal-backdrop" @click.self="settingsOpen = false">
+    <div
+      v-if="settingsOpen && state"
+      class="modal-backdrop"
+      @click.self="settingsOpen = false"
+    >
       <section
         class="modal-panel settings-panel"
         role="dialog"
@@ -334,22 +402,42 @@ function getErrorMessage(error: unknown): string {
             <p class="eyebrow">Preferences</p>
             <h2 id="settings-title">Settings</h2>
           </div>
-          <button class="icon-button" type="button" aria-label="Close settings" @click="settingsOpen = false">
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Close settings"
+            @click="settingsOpen = false"
+          >
             ×
           </button>
         </header>
         <form class="form-stack" @submit.prevent="saveTimezone">
           <label>
             IANA timezone
-            <input v-model="timezoneInput" required placeholder="Europe/Berlin" />
+            <input
+              v-model="timezoneInput"
+              required
+              placeholder="Europe/Berlin"
+            />
           </label>
           <p class="helper-text">
-            Local dates are interpreted in this timezone. Use a name such as Europe/Berlin or America/New_York.
+            Local dates are interpreted in this timezone. Use a name such as
+            Europe/Berlin or America/New_York.
           </p>
-          <p v-if="settingsError" class="form-error" role="alert">{{ settingsError }}</p>
+          <p v-if="settingsError" class="form-error" role="alert">
+            {{ settingsError }}
+          </p>
           <footer class="modal-actions">
-            <button class="button button-quiet" type="button" @click="settingsOpen = false">Cancel</button>
-            <button class="button button-primary" type="submit">Save settings</button>
+            <button
+              class="button button-quiet"
+              type="button"
+              @click="settingsOpen = false"
+            >
+              Cancel
+            </button>
+            <button class="button button-primary" type="submit">
+              Save settings
+            </button>
           </footer>
         </form>
       </section>

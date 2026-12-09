@@ -56,6 +56,18 @@ Settings also provides guarded data export and preview-based import. The
 application shell can be reopened offline after its first successful load;
 GitHub operations still require a network connection.
 
+To create a fine-grained GitHub token:
+
+1. In GitHub, open **Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens**, then select **Generate new token**.
+2. Select the repository owner, set an expiration, and grant access only to the
+   repository you want to use.
+3. Under **Repository permissions**, set **Contents** to **Read and write**.
+   Generate the token and enter it in Daymark Settings with the repository URL.
+
+An organization may need to approve the token. Treat it like a password; avoid
+remembering it on a shared device.
+
 ## Development
 
 ### Dependencies
@@ -66,6 +78,8 @@ GitHub operations still require a network connection.
 ```sh
 npm ci
 npm run dev
+npm run lint:typescript
+npm run lint:vue
 npm test
 npm run build
 ```

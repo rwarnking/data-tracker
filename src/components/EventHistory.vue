@@ -8,13 +8,16 @@ import type {
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone } from "../utils/dates";
 
-const props = withDefaults(defineProps<{
-  events: LocalEventRecord[];
-  trackers: Tracker[];
-  activity: LocalActivityEntry[];
-  timezone: string;
-  disabled?: boolean;
-}>(), { disabled: false });
+const props = withDefaults(
+  defineProps<{
+    events: LocalEventRecord[];
+    trackers: Tracker[];
+    activity: LocalActivityEntry[];
+    timezone: string;
+    disabled?: boolean;
+  }>(),
+  { disabled: false },
+);
 
 const emit = defineEmits<{
   edit: [event: Event];
@@ -22,7 +25,9 @@ const emit = defineEmits<{
 }>();
 
 const sortedEvents = computed(() =>
-  [...props.events].sort((left, right) => eventTime(right.event) - eventTime(left.event)),
+  [...props.events].sort(
+    (left, right) => eventTime(right.event) - eventTime(left.event),
+  ),
 );
 
 const sortedActivity = computed(() =>
@@ -51,7 +56,8 @@ function describeEvent(event: Event): string {
     return `${event.value}${unit ? ` ${unit}` : ""} · ${formatInTimeZone(event.timestamp, props.timezone)}`;
   }
   const duration = event.segments.reduce(
-    (total, segment) => total + Date.parse(segment.end) - Date.parse(segment.start),
+    (total, segment) =>
+      total + Date.parse(segment.end) - Date.parse(segment.start),
     0,
   );
   return `${formatDuration(duration)} · ${event.segments.length} active segment${event.segments.length === 1 ? "" : "s"}`;
@@ -79,10 +85,19 @@ function formatDuration(milliseconds: number): string {
     </header>
 
     <div v-if="sortedEvents.length" class="history-list">
-      <article v-for="record in sortedEvents" :key="record.event.id" class="history-row">
-        <div class="history-marker" :class="`marker-${record.event.type}`"></div>
+      <article
+        v-for="record in sortedEvents"
+        :key="record.event.id"
+        class="history-row"
+      >
+        <div
+          class="history-marker"
+          :class="`marker-${record.event.type}`"
+        ></div>
         <div class="history-content">
-          <strong>{{ trackerFor(record.event)?.label ?? "Unknown tracker" }}</strong>
+          <strong>{{
+            trackerFor(record.event)?.label ?? "Unknown tracker"
+          }}</strong>
           <span class="muted">{{ describeEvent(record.event) }}</span>
         </div>
         <span class="status-pill" :class="`status-${record.status}`">
@@ -113,18 +128,26 @@ function formatDuration(milliseconds: number): string {
     <div v-else class="empty-card">
       <span class="empty-icon">◷</span>
       <strong>No events yet</strong>
-      <p class="muted">Tracked events will appear here, saved on this device.</p>
+      <p class="muted">
+        Tracked events will appear here, saved on this device.
+      </p>
     </div>
 
     <section v-if="sortedActivity.length" class="activity-section">
       <h3>Local changes</h3>
-      <article v-for="entry in sortedActivity" :key="entry.id" class="activity-row">
+      <article
+        v-for="entry in sortedActivity"
+        :key="entry.id"
+        class="activity-row"
+      >
         <span class="activity-action">{{ entry.action }}</span>
         <span>
           {{ trackerFor(entry.event)?.label ?? "Unknown tracker" }} ·
           {{ describeEvent(entry.event) }}
         </span>
-        <time class="muted">{{ formatInTimeZone(entry.recordedAt, timezone) }}</time>
+        <time class="muted">{{
+          formatInTimeZone(entry.recordedAt, timezone)
+        }}</time>
       </article>
     </section>
   </section>
