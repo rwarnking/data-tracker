@@ -8,6 +8,7 @@ import {
   parseEncryptionEnvelope,
   type EncryptionContext,
 } from "./encryption";
+import { createDatabaseSnapshot } from "./database";
 import type { DatabaseSnapshot } from "../types/database";
 import type { GitHubRepositoryAddress } from "../types/github";
 
@@ -130,7 +131,7 @@ export class GitHubRepository {
   constructor(
     private readonly address: GitHubRepositoryAddress,
     token: string,
-    private readonly fetcher: typeof fetch = globalThis.fetch,
+    private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
   ) {
     if (!token.trim()) {
       throw new TypeError("Enter a GitHub fine-grained personal access token.");
@@ -204,32 +205,50 @@ export class GitHubRepository {
     snapshot: DatabaseSnapshot,
     context: EncryptionContext,
   ): Promise<RemoteDatabaseCommit> {
+    const bundle = await encryptDatabase(snapshot, context);
+    const initialBundle = snapshot.trackers.length
+      ? await encryptDatabase(createDatabaseSnapshot(snapshot.timezone), context)
+      : bundle;
     const head = await this.getMainHead();
     if (head) {
       throw new Error("This repository already has a main branch; it was not changed.");
     }
 
-    const bundle = await encryptDatabase(snapshot, context);
-    const index = await decryptDatabaseIndex(bundle.metadata, context);
-    const commitSha = await this.createCommit(bundle, null, "Initialize Daymark database");
-    try {
-      await this.request<{ ref: string }>(`${this.basePath}/git/refs`, {
-        method: "POST",
-        body: JSON.stringify({ ref: "refs/heads/main", sha: commitSha }),
-      });
-    } catch (error) {
-      if (isReferenceConflict(error)) {
-        throw new GitHubConflictError(
-          `The repository changed while it was being initialized (${error.detail}). No existing branch was overwritten.`,
-        );
-      }
-      throw error;
+    const result = await this.request<{ commit: { sha: string } }>(
+      `${this.basePath}/contents/database.enc`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          message: "Initialize Daymark database",
+          content: btoa(initialBundle.metadata),
+          branch: "main",
+        }),
+      },
+    );
+    if (!result?.commit || typeof result.commit.sha !== "string" || !result.commit.sha) {
+      throw new Error(
+        "GitHub did not return the initial commit ID. Reconnect to check the database before retrying.",
+      );
     }
 
-    return {
-      commitSha,
-      trackerFileIds: fileIdsFromIndex(index),
-    };
+    if (snapshot.trackers.length === 0 && snapshot.events.length === 0) {
+      return { commitSha: result.commit.sha, trackerFileIds: {} };
+    }
+
+    try {
+      return await this.commitDatabase(
+        snapshot,
+        context,
+        result.commit.sha,
+        {},
+        "Add Daymark tracker data",
+      );
+    } catch (error) {
+      throw new Error(
+        "The empty database was created, but tracker data was not committed. Local changes were kept; reconnect to retry.",
+        { cause: error },
+      );
+    }
   }
 
   async commitDatabase(
@@ -285,7 +304,13 @@ export class GitHubRepository {
       );
       return { sha: ref.object.sha };
     } catch (error) {
-      if (!(error instanceof GitHubApiError) || error.status !== 404) {
+      if (
+        !(error instanceof GitHubApiError) ||
+        (error.status !== 404 &&
+          !(error.status === 409 &&
+            repository.size === 0 &&
+            error.detail === "Git Repository is empty."))
+      ) {
         throw error;
       }
     }
@@ -297,6 +322,7 @@ export class GitHubRepository {
       if (
         error instanceof GitHubApiError &&
         error.status === 409 &&
+        error.detail === "Git Repository is empty." &&
         repository.size === 0
       ) {
         return null;

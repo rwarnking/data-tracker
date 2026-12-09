@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createDatabaseSnapshot } from "../src/services/database";
+import { decryptDatabaseIndex } from "../src/services/encryptedDatabase";
 import { createEncryptionContext } from "../src/services/encryption";
+import { createTracker } from "../src/services/trackers";
 import {
   GitHubConflictError,
   GitHubApiError,
@@ -24,6 +26,26 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("GitHub repository integration", () => {
+  it("calls the default fetch with the global receiver required by browsers", async () => {
+    const fetcher = vi.fn(function (this: typeof globalThis) {
+      if (this !== globalThis) {
+        throw new TypeError("Illegal invocation");
+      }
+      return Promise.resolve(jsonResponse({ message: "Bad credentials" }, 401));
+    });
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const repository = new GitHubRepository(address, "token");
+      await expect(repository.readDatabase("passphrase")).rejects.toMatchObject({
+        name: "GitHubApiError",
+        status: 401,
+      });
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("accepts only direct GitHub repository addresses", () => {
     expect(parseGitHubRepositoryUrl(" https://github.com/Owner/repo.git ")).toEqual({
       id: "owner/repo",
@@ -94,7 +116,7 @@ describe("GitHub repository integration", () => {
     expect(writes).toEqual([]);
   });
 
-  it("initializes only a completely empty repository by creating main", async () => {
+  it("initializes an empty repository with an encrypted contents API commit", async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     const repository = new GitHubRepository(address, "token", async (input, init) => {
       const url = String(input);
@@ -103,41 +125,165 @@ describe("GitHub repository integration", () => {
         return jsonResponse({ default_branch: "main", size: 0 });
       }
       if (url.endsWith("/git/ref/heads/main")) {
-        return jsonResponse({ message: "Not Found" }, 404);
+        return jsonResponse({ message: "Git Repository is empty." }, 409);
       }
       if (url.includes("/commits?per_page=1")) {
         return jsonResponse({ message: "Git Repository is empty." }, 409);
       }
-      if (url.endsWith("/git/blobs")) {
-        return jsonResponse({ sha: "blob-sha" });
-      }
-      if (url.endsWith("/git/trees")) {
-        return jsonResponse({ sha: "tree-sha" });
-      }
-      if (url.endsWith("/git/commits")) {
-        return jsonResponse({ sha: "initial-commit", tree: { sha: "tree-sha" } });
-      }
-      if (url.endsWith("/git/refs")) {
-        return jsonResponse({ ref: "refs/heads/main" }, 201);
+      if (url.endsWith("/contents/database.enc") && init?.method === "PUT") {
+        return jsonResponse({ commit: { sha: "initial-commit" } }, 201);
       }
       throw new Error(`Unexpected GitHub request: ${url}`);
     });
     const context = await createEncryptionContext("passphrase for repository tests");
 
+    await expect(repository.readDatabase("passphrase")).resolves.toBeNull();
     await expect(
       repository.createDatabase(createDatabaseSnapshot("UTC"), context),
-    ).resolves.toMatchObject({ commitSha: "initial-commit" });
+    ).resolves.toEqual({ commitSha: "initial-commit", trackerFileIds: {} });
 
-    const createMainRef = requests.find(({ url, init }) =>
-      url.endsWith("/git/refs") && init?.method === "POST",
+    const creation = requests.find(({ url, init }) =>
+      url.endsWith("/contents/database.enc") && init?.method === "PUT",
     );
-    expect(JSON.parse(String(createMainRef?.init?.body))).toEqual({
-      ref: "refs/heads/main",
-      sha: "initial-commit",
+    const body = JSON.parse(String(creation?.init?.body));
+    expect(body).toMatchObject({ branch: "main", message: "Initialize Daymark database" });
+    await expect(decryptDatabaseIndex(atob(body.content), context)).resolves.toMatchObject({
+      timezone: "UTC",
+      trackers: [],
     });
-    expect(
-      requests.some(({ url, init }) => url.endsWith("/git/refs/heads/main") && init?.method === "PATCH"),
-    ).toBe(false);
+    expect(requests.filter(({ init }) => init?.method === "PUT")).toHaveLength(1);
+  });
+
+  it("publishes local trackers after an encrypted empty bootstrap", async () => {
+    let head: string | null = null;
+    let initialContent = "";
+    const repository = new GitHubRepository(address, "token", async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: head ? 1 : 0 });
+      }
+      if (url.endsWith("/git/ref/heads/main")) {
+        return head
+          ? jsonResponse({ object: { sha: head } })
+          : jsonResponse({ message: "Git Repository is empty." }, 409);
+      }
+      if (url.includes("/commits?per_page=1")) {
+        return jsonResponse({ message: "Git Repository is empty." }, 409);
+      }
+      if (url.endsWith("/contents/database.enc") && init?.method === "PUT") {
+        initialContent = atob(JSON.parse(String(init.body)).content);
+        head = "initial-commit";
+        return jsonResponse({ commit: { sha: head } }, 201);
+      }
+      if (url.endsWith("/git/blobs")) {
+        return jsonResponse({ sha: "blob-sha" });
+      }
+      if (url.endsWith("/git/commits/initial-commit")) {
+        return jsonResponse({ tree: { sha: "initial-tree" } });
+      }
+      if (url.endsWith("/git/trees")) {
+        return jsonResponse({ sha: "tree-sha" });
+      }
+      if (url.endsWith("/git/commits")) {
+        return jsonResponse({ sha: "final-commit", tree: { sha: "tree-sha" } });
+      }
+      if (url.endsWith("/git/refs/heads/main") && init?.method === "PATCH") {
+        expect(JSON.parse(String(init.body))).toEqual({ sha: "final-commit", force: false });
+        return jsonResponse({ object: { sha: "final-commit" } });
+      }
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+    const context = await createEncryptionContext("passphrase for repository tests");
+    const tracker = createTracker(
+      { type: "timestamp", label: "Example" },
+      "2026-12-01T00:00:00Z",
+    );
+
+    const result = await repository.createDatabase(
+      createDatabaseSnapshot("UTC", [tracker]),
+      context,
+    );
+
+    expect(result.commitSha).toBe("final-commit");
+    expect(result.trackerFileIds[tracker.id]).toBeDefined();
+    await expect(decryptDatabaseIndex(initialContent, context)).resolves.toMatchObject({
+      trackers: [],
+    });
+  });
+
+  it("does not treat unrelated GitHub conflicts as empty repositories", async () => {
+    const repository = new GitHubRepository(address, "token", async (input) => {
+      if (String(input).endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: 0 });
+      }
+      return jsonResponse({ message: "Repository unavailable" }, 409);
+    });
+
+    await expect(repository.readDatabase("passphrase")).rejects.toMatchObject({
+      name: "GitHubApiError",
+      status: 409,
+      detail: "Repository unavailable",
+    });
+  });
+
+  it("does not write to a non-empty repository without main", async () => {
+    const writes: string[] = [];
+    const repository = new GitHubRepository(address, "token", async (input, init) => {
+      if (init?.method && init.method !== "GET") {
+        writes.push(init.method);
+      }
+      const url = String(input);
+      if (url.endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: 2 });
+      }
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ message: "Not Found" }, 404);
+      }
+      if (url.includes("/commits?per_page=1")) {
+        return jsonResponse([{ sha: "existing" }]);
+      }
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+    const context = await createEncryptionContext("passphrase for repository tests");
+
+    await expect(repository.createDatabase(createDatabaseSnapshot("UTC"), context))
+      .rejects.toThrow(/not empty/i);
+    expect(writes).toEqual([]);
+  });
+
+  it("reports a failed tracker commit after bootstrap without claiming success", async () => {
+    let initialized = false;
+    const repository = new GitHubRepository(address, "token", async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: initialized ? 1 : 0 });
+      }
+      if (url.endsWith("/git/ref/heads/main")) {
+        return initialized
+          ? jsonResponse({ object: { sha: "initial-commit" } })
+          : jsonResponse({ message: "Git Repository is empty." }, 409);
+      }
+      if (url.includes("/commits?per_page=1")) {
+        return jsonResponse({ message: "Git Repository is empty." }, 409);
+      }
+      if (url.endsWith("/contents/database.enc") && init?.method === "PUT") {
+        initialized = true;
+        return jsonResponse({ commit: { sha: "initial-commit" } }, 201);
+      }
+      if (url.endsWith("/git/blobs")) {
+        return jsonResponse({ message: "Write denied" }, 403);
+      }
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+    const context = await createEncryptionContext("passphrase for repository tests");
+    const tracker = createTracker(
+      { type: "timestamp", label: "Example" },
+      "2026-12-01T00:00:00Z",
+    );
+
+    await expect(repository.createDatabase(createDatabaseSnapshot("UTC", [tracker]), context))
+      .rejects.toThrow(/empty database was created.*local changes were kept/i);
+    expect(initialized).toBe(true);
   });
 
   it("publishes updates with a non-forced main ref update", async () => {

@@ -47,11 +47,15 @@ another repository with a fine-grained token and encryption passphrase. Each
 GitHub repository is a separate database; adding one does not replace Local only.
 The token needs Contents read/write access to that repository. The repository
 must be empty for a new database, or contain an existing database
-at `main/database.enc`. Use **Commit now** to publish pending changes; a weekly
+at `main/database.enc`. Avoid changing the repository during initialization:
+GitHub cannot atomically verify it remains empty while creating the first file.
+Use **Commit now** to publish pending changes; a weekly
 commit is attempted automatically while the app is open, with manual commits
 also available. Branch races are refreshed and retried once; failed commits
 remain pending and are retried after two hours while the app stays open.
 Remembering a token or passphrase is optional and stores it in the browser profile.
+The repository URL is saved after a successful connection; select **Remember this
+GitHub token on this device** to save the token as well.
 Settings also provides guarded data export and preview-based import. The
 application shell can be reopened offline after its first successful load;
 GitHub operations still require a network connection.
