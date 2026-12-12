@@ -30,8 +30,16 @@ class MemoryStorage implements LocalDatabaseStorage {
     return this.state ? structuredClone(this.state) : undefined;
   }
 
-  async save(state: LocalDatabaseState): Promise<void> {
-    this.state = structuredClone(state);
+  async update<T>(
+    mutate: (
+      state: LocalDatabaseState | undefined,
+    ) => { state: LocalDatabaseState; result: T },
+  ): Promise<{ state: LocalDatabaseState; result: T }> {
+    const updated = mutate(
+      this.state ? structuredClone(this.state) : undefined,
+    );
+    this.state = structuredClone(updated.state);
+    return { state: structuredClone(updated.state), result: updated.result };
   }
 }
 

@@ -37,11 +37,16 @@ export class LocalDatabaseStore {
   }
 
   async initialize(): Promise<void> {
-    const loaded = await this.storage.load();
-    const state = loaded ?? createEmptyLocalDatabaseState();
-    validateLocalDatabaseState(state);
-    if (!loaded) {
-      await this.storage.save(state);
+    let state = await this.storage.load();
+    if (state === undefined) {
+      ({ state } = await this.storage.update((current) => {
+        const next =
+          current === undefined ? createEmptyLocalDatabaseState() : current;
+        validateLocalDatabaseState(next);
+        return { state: next, result: undefined };
+      }));
+    } else {
+      validateLocalDatabaseState(state);
     }
     this.state.value = state;
   }
@@ -331,14 +336,15 @@ export class LocalDatabaseStore {
 
   private update<T>(mutate: (state: LocalDatabaseState) => T): Promise<T> {
     const operation = this.writeQueue.then(async () => {
-      const current = this.state.value;
-      if (!current) {
-        throw new Error("Local data has not been initialized.");
-      }
-      const next = cloneState(current);
-      const result = mutate(next);
-      validateLocalDatabaseState(next);
-      await this.storage.save(next);
+      const { state: next, result } = await this.storage.update((current) => {
+        if (!current) {
+          throw new Error("Local data has not been initialized.");
+        }
+        const updated = cloneState(current);
+        const result = mutate(updated);
+        validateLocalDatabaseState(updated);
+        return { state: updated, result };
+      });
       this.state.value = next;
       return result;
     });

@@ -121,6 +121,33 @@ describe("local analysis aggregation", () => {
     }
   });
 
+  it("aggregates large numeric buckets without exceeding the argument limit", () => {
+    const events: Event[] = Array.from({ length: 150_000 }, (_, index) => ({
+      id: `event-${index}`,
+      trackerId: "numeric",
+      revision: 1,
+      type: "numeric",
+      timestamp: "2024-03-04T08:00:00.000Z",
+      value: index - 75_000,
+    }));
+
+    for (const [aggregation, expected] of [
+      ["minimum", -75_000],
+      ["maximum", 74_999],
+    ] as const) {
+      const buckets = aggregateEvents(
+        numericTracker(aggregation),
+        events,
+        "UTC",
+        "2024-03-04",
+        "2024-03-04",
+        "day",
+      );
+
+      expect(buckets[0].value).toBe(expected);
+    }
+  }, 15_000);
+
   it("splits timerange duration at timezone midnight across a DST transition", () => {
     const tracker: Tracker = {
       id: "timerange",

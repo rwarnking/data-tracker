@@ -186,6 +186,7 @@ watch(
 );
 
 onMounted(async () => {
+  window.addEventListener("keydown", closeTopModalOnEscape);
   try {
     configuration.value = configurationStorage.load();
     store.value = createStore(configuration.value.activeDatabaseId);
@@ -216,12 +217,35 @@ onMounted(async () => {
 
 onUnmounted(() => {
   qrGeneration += 1;
+  window.removeEventListener("keydown", closeTopModalOnEscape);
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
   if (weeklyDueTimer !== undefined) {
     window.clearInterval(weeklyDueTimer);
   }
 });
+
+function closeTopModalOnEscape(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || event.defaultPrevented) {
+    return;
+  }
+  if (qrScannerOpen.value) {
+    qrScannerOpen.value = false;
+  } else if (qrImage.value) {
+    closeQrCode();
+  } else if (eventDialogOpen.value) {
+    closeEventDialog();
+  } else if (createDialogOpen.value) {
+    createDialogOpen.value = false;
+  } else if (importDialogOpen.value) {
+    importDialogOpen.value = false;
+  } else if (settingsOpen.value) {
+    closeSettings();
+  } else {
+    return;
+  }
+  event.preventDefault();
+}
 
 function createStore(databaseId: string): LocalDatabaseStore {
   return new LocalDatabaseStore(new IndexedDbLocalDatabaseStorage(databaseId));
@@ -485,22 +509,7 @@ async function refreshConfiguredDatabase(
     targetStore.state.value?.timezone !== database.committedTimezone,
   );
   await targetStore.mergeRemoteSnapshot(remote.snapshot, preserveLocalTimezone);
-  const refreshedDatabase: GitHubDatabaseConfiguration = {
-    ...database,
-    lastRemoteSha: remote.commitSha,
-    lastSyncedAt: new Date().toISOString(),
-    trackerFileIds: remote.trackerFileIds,
-    committedTrackerIds: remote.snapshot.trackers.map((tracker) => tracker.id),
-    committedTimezone: remote.snapshot.timezone,
-  };
-  const nextConfiguration = {
-    ...configuration.value,
-    databases: configuration.value.databases.map((item) =>
-      item.id === database.id ? refreshedDatabase : item,
-    ),
-  };
-  configurationStorage.save(nextConfiguration);
-  configuration.value = nextConfiguration;
+  saveRemoteBaseline(database, remote);
   activeEncryptionContext.value = remote.context;
 }
 
@@ -863,7 +872,7 @@ function downloadTextFile(
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 async function showDatabaseQr(): Promise<void> {

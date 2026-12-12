@@ -326,7 +326,7 @@ function downloadSvg(): void {
     anchor.href = url;
     anchor.download = `daymark-${trackerName}-${viewMode.value}.svg`;
     anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   } catch (error) {
     svgExportError.value =
       error instanceof Error

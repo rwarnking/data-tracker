@@ -137,16 +137,31 @@ export function createDataExport(
     }
   }
 
+  const eventsByTracker = new Map<
+    string,
+    Array<{
+      event: Event;
+      syncStatus: LocalEventStatus;
+      calendarDate: string;
+    }>
+  >();
+  for (const { event, syncStatus } of events.values()) {
+    const trackerEvents = eventsByTracker.get(event.trackerId) ?? [];
+    trackerEvents.push({
+      event,
+      syncStatus,
+      calendarDate: getEventCalendarDate(event, localState.timezone),
+    });
+    eventsByTracker.set(event.trackerId, trackerEvents);
+  }
+
   const trackersWithEvents = Array.from(trackers.values())
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((tracker) => ({
       ...tracker,
-      events: Array.from(events.values())
-        .filter(({ event }) => event.trackerId === tracker.id)
+      events: (eventsByTracker.get(tracker.id) ?? [])
         .sort((left, right) =>
-          getEventCalendarDate(left.event, localState.timezone).localeCompare(
-            getEventCalendarDate(right.event, localState.timezone),
-          ),
+          left.calendarDate.localeCompare(right.calendarDate),
         )
         .map(({ event, syncStatus }) => ({
           ...event,
@@ -267,10 +282,18 @@ export function parseJsonImport(serialized: string): JsonImportDraft {
   return draft;
 }
 
+const TIMESTAMP_PATTERN =
+  "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})";
+const NUMERIC_LINE_PATTERN = new RegExp(
+  `^(.+?)\\s+([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))\\s+at\\s+(${TIMESTAMP_PATTERN})$`,
+);
+const TIMERANGE_LINE_PATTERN = new RegExp(
+  `^(.+?)\\s+(${TIMESTAMP_PATTERN})\\s+-\\s+(${TIMESTAMP_PATTERN})$`,
+);
+const TIMESTAMP_LINE_PATTERN = new RegExp(`^(.+?)\\s+(${TIMESTAMP_PATTERN})$`);
+
 export function parsePlainTextImport(text: string): PlainTextEventDraft[] {
   const rows: PlainTextEventDraft[] = [];
-  const timestampPattern =
-    "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})";
 
   for (const [index, line] of text.split(/\r?\n/).entries()) {
     const trimmed = line.trim();
@@ -278,9 +301,7 @@ export function parsePlainTextImport(text: string): PlainTextEventDraft[] {
       continue;
     }
     const row = index + 1;
-    let match = new RegExp(
-      `^(.+?)\\s+([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))\\s+at\\s+(${timestampPattern})$`,
-    ).exec(trimmed);
+    let match = NUMERIC_LINE_PATTERN.exec(trimmed);
     if (match) {
       try {
         const label = requirePlainLabel(match[1]);
@@ -301,9 +322,7 @@ export function parsePlainTextImport(text: string): PlainTextEventDraft[] {
       continue;
     }
 
-    match = new RegExp(
-      `^(.+?)\\s+(${timestampPattern})\\s+-\\s+(${timestampPattern})$`,
-    ).exec(trimmed);
+    match = TIMERANGE_LINE_PATTERN.exec(trimmed);
     if (match) {
       try {
         const label = requirePlainLabel(match[1]);
@@ -325,7 +344,7 @@ export function parsePlainTextImport(text: string): PlainTextEventDraft[] {
       continue;
     }
 
-    match = new RegExp(`^(.+?)\\s+(${timestampPattern})$`).exec(trimmed);
+    match = TIMESTAMP_LINE_PATTERN.exec(trimmed);
     if (match) {
       try {
         const label = requirePlainLabel(match[1]);

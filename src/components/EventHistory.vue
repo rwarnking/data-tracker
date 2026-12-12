@@ -36,8 +36,12 @@ const sortedActivity = computed(() =>
   ),
 );
 
+const trackersById = computed(
+  () => new Map(props.trackers.map((tracker) => [tracker.id, tracker])),
+);
+
 function trackerFor(event: Event): Tracker | undefined {
-  return props.trackers.find((tracker) => tracker.id === event.trackerId);
+  return trackersById.value.get(event.trackerId);
 }
 
 function eventTime(event: Event): number {

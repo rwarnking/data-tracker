@@ -23,6 +23,7 @@ const ISO_TIMESTAMP_WITH_ZONE_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(?:Z|[+-]\d{2}:\d{2})$/;
 const LOCAL_DATE_TIME_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+const zonedFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 export function toUtcIsoString(value: Date | string): string {
   if (typeof value === "string") {
@@ -176,8 +177,13 @@ function makeUtcEpoch(parts: LocalDateTimeParts): number {
 }
 
 function createZonedFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = zonedFormatterCache.get(timeZone);
+  if (cached) {
+    return cached;
+  }
+
   try {
-    return new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
+    const formatter = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
       timeZone,
       year: "numeric",
       month: "2-digit",
@@ -187,6 +193,8 @@ function createZonedFormatter(timeZone: string): Intl.DateTimeFormat {
       second: "2-digit",
       hourCycle: "h23",
     });
+    zonedFormatterCache.set(timeZone, formatter);
+    return formatter;
   } catch (error) {
     if (error instanceof RangeError) {
       throw new RangeError(`Unknown IANA timezone: ${timeZone}`);

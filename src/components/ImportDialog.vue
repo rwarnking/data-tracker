@@ -91,9 +91,74 @@ watch(
 const localEventRecordById = computed(
   () => new Map(props.events.map((record) => [record.event.id, record])),
 );
-const validPlainRows = computed(() =>
-  plainRows.value.filter((row) => !row.issue && row.type && row.label),
+const trackerTypeById = computed(
+  () => new Map(props.trackers.map((tracker) => [tracker.id, tracker.type])),
 );
+const plainMappingByLabel = computed(
+  () => new Map(plainMappings.value.map((mapping) => [mapping.label, mapping])),
+);
+const validPlainIndexes = computed(() =>
+  plainRows.value.flatMap((row, index) =>
+    !row.issue && row.type && row.label ? [index] : [],
+  ),
+);
+const localEventKeysByTracker = computed(() => {
+  const keys = new Map<string, Set<string>>();
+  for (const { event } of props.events) {
+    const key = getEventKey(event);
+    if (key === undefined) {
+      continue;
+    }
+    const trackerKeys = keys.get(event.trackerId) ?? new Set<string>();
+    trackerKeys.add(key);
+    keys.set(event.trackerId, trackerKeys);
+  }
+  return keys;
+});
+const plainRowStatuses = computed(() => {
+  const seenDrafts = new Set<string>();
+  return plainRows.value.map((row) => {
+    if (row.issue) {
+      return { message: row.issue, invalid: true };
+    }
+    const mapping = plainMappingByLabel.value.get(row.label);
+    const mappingError = mapping ? getPlainMappingError(row, mapping) : "";
+    const valid = Boolean(row.type && row.label);
+    const draftKey = valid ? getDraftKey(row) : undefined;
+    const identity = mapping ? getPlainTargetIdentity(row.label, mapping) : "";
+    const draftIdentityKey =
+      draftKey !== undefined && identity
+        ? `${identity}\u0000${draftKey}`
+        : undefined;
+    const repeated =
+      draftIdentityKey !== undefined && seenDrafts.has(draftIdentityKey);
+    if (draftIdentityKey !== undefined) {
+      seenDrafts.add(draftIdentityKey);
+    }
+
+    if (!mapping || !mapping.targetId) {
+      return {
+        message: `Map “${row.label}” to a tracker.`,
+        invalid: Boolean(mapping),
+      };
+    }
+    if (mappingError) {
+      return { message: mappingError, invalid: true };
+    }
+    const duplicate =
+      repeated ||
+      (draftKey !== undefined &&
+        Boolean(
+          localEventKeysByTracker.value.get(mapping.targetId)?.has(draftKey),
+        ));
+    return {
+      message: duplicate
+        ? "Possible duplicate; plain-text events remain selectable because repeated events may be intentional."
+        : "Ready to import as pending.",
+      invalid: false,
+    };
+  });
+});
 const unresolvedJsonTrackers = computed(() =>
   jsonTrackerChoices.value.some((choice) => !choice.targetId),
 );
@@ -101,8 +166,9 @@ const unresolvedJsonEvents = computed(() =>
   jsonEventChoices.value.some((choice) => choice.action === "unresolved"),
 );
 const unresolvedTextRows = computed(() =>
-  validPlainRows.value.some((row) => {
-    const mapping = getPlainMapping(row.label);
+  validPlainIndexes.value.some((index) => {
+    const row = plainRows.value[index];
+    const mapping = plainMappingByLabel.value.get(row.label);
     return !mapping || Boolean(getPlainMappingError(row, mapping));
   }),
 );
@@ -112,9 +178,7 @@ const acceptedJsonEvents = computed(() =>
   ),
 );
 const acceptedTextEvents = computed(() =>
-  validPlainRows.value.some(
-    (row) => selectedPlainRows.value[plainRows.value.indexOf(row)],
-  ),
+  validPlainIndexes.value.some((index) => selectedPlainRows.value[index]),
 );
 const canApply = computed(() => {
   if (!previewReady.value || props.saving) {
@@ -253,10 +317,6 @@ function createPreview(): void {
   }
 }
 
-function getPlainMapping(label: string): TextTrackerMapping | undefined {
-  return plainMappings.value.find((mapping) => mapping.label === label);
-}
-
 function getPlainMappingError(
   row: PlainTextEventDraft,
   mapping: TextTrackerMapping,
@@ -274,98 +334,59 @@ function getPlainMappingError(
       return "Choose an aggregation mode for the numeric tracker.";
     }
   } else {
-    trackerType =
-      props.trackers.find((tracker) => tracker.id === mapping.targetId)?.type ??
-      "";
+    trackerType = trackerTypeById.value.get(mapping.targetId) ?? "";
   }
   return trackerType === row.type
     ? ""
     : `This ${row.type ?? "unknown"} event does not match the selected tracker type.`;
 }
 
-function getPlainRowMessage(row: PlainTextEventDraft): string {
-  if (row.issue) {
-    return row.issue;
-  }
-  const mapping = getPlainMapping(row.label);
-  if (!mapping || !mapping.targetId) {
-    return `Map “${row.label}” to a tracker.`;
-  }
-  const error = getPlainMappingError(row, mapping);
-  if (error) {
-    return error;
-  }
-  if (isPossibleDuplicate(row, mapping.targetId)) {
-    return "Possible duplicate; plain-text events remain selectable because repeated events may be intentional.";
-  }
-  return "Ready to import as pending.";
-}
-
-function isPossibleDuplicate(
-  row: PlainTextEventDraft,
-  trackerId: string,
-): boolean {
-  if (
-    props.events.some(
-      ({ event }) =>
-        event.trackerId === trackerId && matchesPlainTextEvent(row, event),
-    )
-  ) {
-    return true;
-  }
-
-  const rowIndex = plainRows.value.indexOf(row);
-  const target = getPlainTargetIdentity(row.label);
-  return validPlainRows.value.some(
-    (candidate) =>
-      plainRows.value.indexOf(candidate) < rowIndex &&
-      getPlainTargetIdentity(candidate.label) === target &&
-      matchesPlainTextDraft(row, candidate),
-  );
-}
-
-function getPlainTargetIdentity(label: string): string {
-  const mapping = getPlainMapping(label);
-  if (!mapping) {
-    return "";
-  }
+function getPlainTargetIdentity(
+  label: string,
+  mapping: TextTrackerMapping,
+): string {
   return mapping.targetId === "__create__" ? `new:${label}` : mapping.targetId;
 }
 
-function matchesPlainTextEvent(
-  row: PlainTextEventDraft,
-  event: Event,
-): boolean {
-  if (event.type !== row.type) {
-    return false;
-  }
-  if (event.type === "timestamp") {
-    return event.timestamp === row.timestamp;
-  }
-  if (event.type === "numeric") {
-    return event.timestamp === row.timestamp && event.value === row.value;
-  }
-  return (
-    event.segments.length === 1 &&
-    event.segments[0].start === row.start &&
-    event.segments[0].end === row.end
-  );
+function getDraftKey(row: PlainTextEventDraft): string | undefined {
+  return getContentKey(row.type, row.timestamp, row.value, row.start, row.end);
 }
 
-function matchesPlainTextDraft(
-  left: PlainTextEventDraft,
-  right: PlainTextEventDraft,
-): boolean {
-  if (left.type !== right.type) {
-    return false;
+function getEventKey(event: Event): string | undefined {
+  if (event.type === "timestamp") {
+    return getContentKey(event.type, event.timestamp);
   }
-  if (left.type === "timestamp") {
-    return left.timestamp === right.timestamp;
+  if (event.type === "numeric") {
+    return getContentKey(event.type, event.timestamp, event.value);
   }
-  if (left.type === "numeric") {
-    return left.timestamp === right.timestamp && left.value === right.value;
+  return event.segments.length === 1
+    ? getContentKey(
+        event.type,
+        undefined,
+        undefined,
+        event.segments[0].start,
+        event.segments[0].end,
+      )
+    : undefined;
+}
+
+function getContentKey(
+  type: Event["type"] | undefined,
+  timestamp?: string,
+  value?: number,
+  start?: string,
+  end?: string,
+): string | undefined {
+  switch (type) {
+    case "timestamp":
+      return `timestamp|${timestamp}`;
+    case "numeric":
+      return `numeric|${timestamp}|${value}`;
+    case "timerange":
+      return `timerange|${start}|${end}`;
+    default:
+      return undefined;
   }
-  return left.start === right.start && left.end === right.end;
 }
 
 function formatEventContents(event: Event | undefined): string {
@@ -463,11 +484,12 @@ function buildPlainTextImport(): { trackers: Tracker[]; events: Event[] } {
   const trackerIdByLabel = new Map<string, string>();
   const importedEvents: Event[] = [];
 
-  for (const row of validPlainRows.value) {
-    if (!selectedPlainRows.value[plainRows.value.indexOf(row)]) {
+  for (const index of validPlainIndexes.value) {
+    if (!selectedPlainRows.value[index]) {
       continue;
     }
-    const mapping = getPlainMapping(row.label);
+    const row = plainRows.value[index];
+    const mapping = plainMappingByLabel.value.get(row.label);
     if (!mapping) {
       throw new Error(`Tracker mapping for “${row.label}” is missing.`);
     }
@@ -798,13 +820,10 @@ function errorMessage(error: unknown): string {
               <span
                 class="import-row-message"
                 :class="{
-                  'import-row-invalid':
-                    row.issue ||
-                    (getPlainMapping(row.label) &&
-                      getPlainMappingError(row, getPlainMapping(row.label)!)),
+                  'import-row-invalid': plainRowStatuses[index].invalid,
                 }"
               >
-                {{ getPlainRowMessage(row) }}
+                {{ plainRowStatuses[index].message }}
               </span>
             </div>
             <p v-if="plainRows.length === 0" class="muted">

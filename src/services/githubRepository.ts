@@ -14,6 +14,7 @@ import type { GitHubRepositoryAddress } from "../types/github";
 
 const API_BASE_URL = "https://api.github.com";
 const API_VERSION = "2022-11-28";
+const READ_CONCURRENCY = 6;
 
 interface GitHubRepositoryResponse {
   default_branch: string | null;
@@ -26,6 +27,12 @@ interface GitHubReferenceResponse {
 
 interface GitHubFileResponse {
   type: string;
+  encoding: string;
+  content: string;
+  sha?: string;
+}
+
+interface GitHubBlobContentResponse {
   encoding: string;
   content: string;
 }
@@ -170,9 +177,14 @@ export class GitHubRepository {
   ): Promise<RemoteDatabaseRead> {
     const index = await decryptDatabaseIndex(metadataEnvelope, context);
     const trackerFiles: Record<string, string> = {};
-    for (const entry of index.trackers) {
-      const fileName = `${entry.fileId}.enc`;
-      trackerFiles[fileName] = await this.readTextFile(fileName, headSha);
+    for (let offset = 0; offset < index.trackers.length; offset += READ_CONCURRENCY) {
+      const batch = index.trackers.slice(offset, offset + READ_CONCURRENCY);
+      const contents = await Promise.all(
+        batch.map(({ fileId }) => this.readTextFile(`${fileId}.enc`, headSha)),
+      );
+      batch.forEach(({ fileId }, position) => {
+        trackerFiles[`${fileId}.enc`] = contents[position];
+      });
     }
 
     const decrypted = await decryptDatabaseWithContext(
@@ -343,6 +355,16 @@ export class GitHubRepository {
     const file = await this.request<GitHubFileResponse>(
       `${this.basePath}/contents/${encodeURIComponent(path)}?${query.toString()}`,
     );
+    if (file.type === "file" && file.encoding === "none" && file.sha) {
+      // The contents API omits the body of files larger than 1 MB; blobs allow up to 100 MB.
+      const blob = await this.request<GitHubBlobContentResponse>(
+        `${this.basePath}/git/blobs/${encodeURIComponent(file.sha)}`,
+      );
+      if (blob.encoding !== "base64") {
+        throw new TypeError(`Repository file ${path} has an unsupported format.`);
+      }
+      return decodeUtf8Base64(blob.content);
+    }
     if (file.type !== "file" || file.encoding !== "base64") {
       throw new TypeError(`Repository file ${path} has an unsupported format.`);
     }

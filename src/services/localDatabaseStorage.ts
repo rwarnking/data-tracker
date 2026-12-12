@@ -2,7 +2,11 @@ import type { LocalDatabaseState } from "../types/localDatabase";
 
 export interface LocalDatabaseStorage {
   load(): Promise<LocalDatabaseState | undefined>;
-  save(state: LocalDatabaseState): Promise<void>;
+  update<T>(
+    mutate: (
+      state: LocalDatabaseState | undefined,
+    ) => { state: LocalDatabaseState; result: T },
+  ): Promise<{ state: LocalDatabaseState; result: T }>;
 }
 
 const DATABASE_NAME = "personal-data-tracker";
@@ -32,10 +36,6 @@ export class IndexedDbLocalDatabaseStorage implements LocalDatabaseStorage {
       request.onsuccess = () => {
         state = request.result?.state as LocalDatabaseState | undefined;
       };
-      request.onerror = () => {
-        database.close();
-        reject(request.error ?? new Error("Could not read local data."));
-      };
       transaction.oncomplete = () => {
         database.close();
         resolve(state);
@@ -51,22 +51,52 @@ export class IndexedDbLocalDatabaseStorage implements LocalDatabaseStorage {
     });
   }
 
-  async save(state: LocalDatabaseState): Promise<void> {
+  async update<T>(
+    mutate: (
+      state: LocalDatabaseState | undefined,
+    ) => { state: LocalDatabaseState; result: T },
+  ): Promise<{ state: LocalDatabaseState; result: T }> {
     const database = await this.openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readwrite");
-      transaction.objectStore(STORE_NAME).put({ key: this.stateKey, state });
+      const objectStore = transaction.objectStore(STORE_NAME);
+      const request = objectStore.get(this.stateKey);
+      let updated: { state: LocalDatabaseState; result: T } | undefined;
+      let mutationError: unknown;
+
+      const rejectTransaction = (fallbackMessage: string) => {
+        database.close();
+        reject(
+          mutationError ??
+            transaction.error ??
+            new Error(fallbackMessage),
+        );
+      };
+
+      request.onsuccess = () => {
+        try {
+          updated = mutate(
+            request.result?.state as LocalDatabaseState | undefined,
+          );
+          objectStore.put({ key: this.stateKey, state: updated.state });
+        } catch (error) {
+          mutationError = error;
+          transaction.abort();
+        }
+      };
       transaction.oncomplete = () => {
         database.close();
-        resolve();
+        if (!updated) {
+          reject(new Error("Local data update completed without a result."));
+          return;
+        }
+        resolve(updated);
       };
       transaction.onerror = () => {
-        database.close();
-        reject(transaction.error ?? new Error("Could not save local data."));
+        rejectTransaction("Could not update local data.");
       };
       transaction.onabort = () => {
-        database.close();
-        reject(transaction.error ?? new Error("Saving local data was interrupted."));
+        rejectTransaction("Updating local data was interrupted.");
       };
     });
   }

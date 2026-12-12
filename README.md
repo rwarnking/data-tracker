@@ -24,6 +24,7 @@ stores its working copy locally, with no application server.
 - Record events now or manually, pause/resume timers, and review event history.
 - Analyze local data with timezone-aware monthly heatmaps and day, week, month, or custom-range bar charts.
 - Store data in browser IndexedDB and work offline.
+- Persist updates atomically across open tabs; reload another tab to see newer data.
 - Set an IANA timezone.
 - Encrypt GitHub database files with browser-native AES-256-GCM and PBKDF2.
 - Configure multiple GitHub repositories, merge remote updates, and commit changes manually.

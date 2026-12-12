@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDatabaseSnapshot } from "../src/services/database";
-import { decryptDatabaseIndex } from "../src/services/encryptedDatabase";
+import { decryptDatabaseIndex, encryptDatabase } from "../src/services/encryptedDatabase";
 import { createEncryptionContext } from "../src/services/encryption";
+import { createTimestampEvent } from "../src/services/events";
 import { createTracker } from "../src/services/trackers";
 import {
   GitHubConflictError,
@@ -85,6 +86,41 @@ describe("GitHub repository integration", () => {
       /main\/database\.enc is missing/i,
     );
     expect(writes).toEqual([]);
+  });
+
+  it("reads tracker files over 1 MB through the Git blobs API", async () => {
+    const context = await createEncryptionContext("passphrase for repository tests");
+    const tracker = createTracker({ type: "timestamp", label: "Large" });
+    const event = createTimestampEvent(tracker.id, "2026-12-01T08:00:00.000Z");
+    const bundle = await encryptDatabase(
+      createDatabaseSnapshot("UTC", [tracker], [event]),
+      context,
+    );
+    const [fileName, fileContent] = Object.entries(bundle.trackerFiles)[0];
+    const base64 = (value: string) => Buffer.from(value, "utf-8").toString("base64");
+    const repository = new GitHubRepository(address, "token", async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/owner/private")) {
+        return jsonResponse({ default_branch: "main", size: 2 });
+      }
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ object: { sha: "main-sha" } });
+      }
+      if (url.includes("/contents/database.enc?")) {
+        return jsonResponse({ type: "file", encoding: "base64", content: base64(bundle.metadata) });
+      }
+      if (url.includes(`/contents/${fileName}?`)) {
+        return jsonResponse({ type: "file", encoding: "none", content: "", sha: "blob-sha" });
+      }
+      if (url.endsWith("/git/blobs/blob-sha")) {
+        return jsonResponse({ encoding: "base64", content: base64(fileContent) });
+      }
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+
+    const remote = await repository.readDatabaseWithContext(context);
+
+    expect(remote?.snapshot.events).toEqual([event]);
   });
 
   it("rejects stale commits before creating Git objects", async () => {

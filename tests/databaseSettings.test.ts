@@ -17,8 +17,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/services/localDatabaseStorage", () => ({
   IndexedDbLocalDatabaseStorage: class {
-    async load() { return undefined; }
-    async save() { /* In-memory test storage. */ }
+    state: unknown;
+    async load() {
+      return this.state;
+    }
+    async update(mutate: (state: unknown) => { state: unknown; result: unknown }) {
+      const updated = mutate(this.state);
+      this.state = updated.state;
+      return updated;
+    }
   },
 }));
 

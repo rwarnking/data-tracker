@@ -166,7 +166,10 @@ export function getEventTimestamp(event: Event): number {
   if (event.type !== "timerange") {
     return Date.parse(event.timestamp);
   }
-  return Math.min(...event.segments.map((segment) => Date.parse(segment.start)));
+  return event.segments.reduce(
+    (earliest, segment) => Math.min(earliest, Date.parse(segment.start)),
+    Number.POSITIVE_INFINITY,
+  );
 }
 
 export function formatAnalysisValue(tracker: Tracker, value: number): string {
@@ -304,9 +307,9 @@ function getAggregatedValue(tracker: Tracker, bucket: MutableBucket): number {
     case "average":
       return values.reduce((total, value) => total + value, 0) / values.length;
     case "minimum":
-      return Math.min(...values);
+      return values.reduce((minimum, value) => Math.min(minimum, value), values[0]);
     case "maximum":
-      return Math.max(...values);
+      return values.reduce((maximum, value) => Math.max(maximum, value), values[0]);
     case "count":
       return values.length;
     case "latest":

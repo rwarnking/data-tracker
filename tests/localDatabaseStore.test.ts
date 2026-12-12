@@ -7,17 +7,25 @@ import { createDatabaseSnapshot } from "../src/services/database";
 
 class MemoryStorage implements LocalDatabaseStorage {
   state?: LocalDatabaseState;
-  failSave = false;
+  failUpdate = false;
 
   async load(): Promise<LocalDatabaseState | undefined> {
     return this.state ? structuredClone(this.state) : undefined;
   }
 
-  async save(state: LocalDatabaseState): Promise<void> {
-    if (this.failSave) {
+  async update<T>(
+    mutate: (
+      state: LocalDatabaseState | undefined,
+    ) => { state: LocalDatabaseState; result: T },
+  ): Promise<{ state: LocalDatabaseState; result: T }> {
+    if (this.failUpdate) {
       throw new Error("storage write failed");
     }
-    this.state = structuredClone(state);
+    const updated = mutate(
+      this.state ? structuredClone(this.state) : undefined,
+    );
+    this.state = structuredClone(updated.state);
+    return { state: structuredClone(updated.state), result: updated.result };
   }
 }
 
@@ -47,6 +55,27 @@ describe("local database store", () => {
       "edited",
     ]);
     expect(storage.state?.activity).toEqual(store.state.value?.activity);
+  });
+
+  it("preserves concurrent updates from separate store instances", async () => {
+    const storage = new MemoryStorage();
+    const initialStore = new LocalDatabaseStore(storage);
+    await initialStore.initialize();
+    const tracker = await initialStore.addTracker({
+      type: "timestamp",
+      label: "Medication",
+    });
+
+    const firstStore = new LocalDatabaseStore(storage);
+    const secondStore = new LocalDatabaseStore(storage);
+    await Promise.all([firstStore.initialize(), secondStore.initialize()]);
+
+    await Promise.all([
+      firstStore.trackNow(tracker.id),
+      secondStore.trackNow(tracker.id),
+    ]);
+
+    expect(storage.state?.events).toHaveLength(2);
   });
 
   it("imports trackers and events atomically as pending local data", async () => {
@@ -138,7 +167,7 @@ describe("local database store", () => {
 
     storage.state = createEmptyLocalDatabaseState("UTC");
     await store.initialize();
-    storage.failSave = true;
+    storage.failUpdate = true;
     await expect(store.addTracker({ type: "timestamp", label: "Sleep" })).rejects.toThrow(
       /storage write failed/,
     );

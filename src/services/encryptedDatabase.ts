@@ -52,6 +52,12 @@ export async function encryptDatabase(
   const trackerFileIds: Record<string, string> = {};
   const trackerFiles: Record<string, string> = {};
   const metadataTrackers: EncryptedTrackerMetadata[] = [];
+  const eventsByTracker = new Map<string, Event[]>();
+  for (const event of validated.events) {
+    const trackerEvents = eventsByTracker.get(event.trackerId) ?? [];
+    trackerEvents.push(event);
+    eventsByTracker.set(event.trackerId, trackerEvents);
+  }
 
   for (const tracker of trackers) {
     const fileId = existingFileIds[tracker.id] ?? createId();
@@ -66,7 +72,7 @@ export async function encryptDatabase(
     const data: EncryptedTrackerData = {
       version: 1,
       trackerId: tracker.id,
-      events: validated.events.filter((event) => event.trackerId === tracker.id),
+      events: eventsByTracker.get(tracker.id) ?? [],
     };
     trackerFiles[`${fileId}.enc`] = await encryptJson(data, context);
   }
