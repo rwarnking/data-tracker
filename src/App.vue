@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import QRCode from "qrcode";
 import AnalysisView from "./components/AnalysisView.vue";
 import ImportDialog from "./components/ImportDialog.vue";
@@ -7,6 +15,7 @@ import EventDialog from "./components/EventDialog.vue";
 import EventHistory from "./components/EventHistory.vue";
 import TrackerCard from "./components/TrackerCard.vue";
 import TrackerCreateDialog from "./components/TrackerCreateDialog.vue";
+import DatabaseQrScanner from "./components/DatabaseQrScanner.vue";
 import { IndexedDbLocalDatabaseStorage } from "./services/localDatabaseStorage";
 import { LocalDatabaseStore } from "./stores/localDatabaseStore";
 import { LocalStorageGitHubConfigurationStorage } from "./services/githubConfigurationStorage";
@@ -19,6 +28,7 @@ import { toDatabaseSnapshot } from "./types/localDatabase";
 import { synchronizeDatabase } from "./services/synchronization";
 import { createDataExport } from "./services/dataTransfer";
 import { WeeklyCommitScheduler } from "./services/weeklyCommit";
+import { decodeDatabaseQr, encodeDatabaseQr } from "./services/databaseQr";
 import type {
   GitHubConfigurationState,
   GitHubDatabaseConfiguration,
@@ -72,10 +82,11 @@ const connectionToken = ref("");
 const rememberToken = ref(false);
 const connectionError = ref("");
 const connectionBusy = ref(false);
+const databaseEditorOpen = ref(false);
+const editingDatabaseId = ref<string | null>(null);
 const qrImage = ref("");
-const qrTitle = ref("");
-const qrSensitive = ref(false);
 const qrError = ref("");
+const qrScannerOpen = ref(false);
 const importDialogOpen = ref(false);
 const importError = ref("");
 const importSaving = ref(false);
@@ -86,11 +97,17 @@ const selectedTracker = ref<Tracker | null>(null);
 const editingEvent = ref<Event | null>(null);
 const timezoneInput = ref("");
 let weeklyDueTimer: number | undefined;
+let qrGeneration = 0;
 
 const activeDatabaseConfiguration = computed(() =>
   configuration.value.databases.find(
     (database) => database.id === configuration.value.activeDatabaseId,
   ),
+);
+const editingActiveDatabase = computed(
+  () =>
+    editingDatabaseId.value !== null &&
+    editingDatabaseId.value === configuration.value.activeDatabaseId,
 );
 const hasModalOpen = computed(
   () =>
@@ -98,7 +115,8 @@ const hasModalOpen = computed(
     eventDialogOpen.value ||
     settingsOpen.value ||
     importDialogOpen.value ||
-    Boolean(qrImage.value),
+    Boolean(qrImage.value) ||
+    qrScannerOpen.value,
 );
 const pendingEventIds = computed(
   () =>
@@ -197,6 +215,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  qrGeneration += 1;
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
   if (weeklyDueTimer !== undefined) {
@@ -217,6 +236,9 @@ function selectDatabaseFromEvent(event: globalThis.Event): void {
 
 function prepareNewDatabase(): void {
   closeQrCode();
+  qrScannerOpen.value = false;
+  databaseEditorOpen.value = true;
+  editingDatabaseId.value = null;
   databaseSelectionError.value = "";
   connectionError.value = "";
   encryptionError.value = "";
@@ -233,15 +255,46 @@ function prepareNewDatabase(): void {
 
 function addGitHubDatabase(): void {
   prepareNewDatabase();
-  document
-    .getElementById("github-settings-title")
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  void focusDatabaseEditor();
 }
 
-function updateStoredEncryptionKeyStatus(): void {
+function editGitHubDatabase(database: GitHubDatabaseConfiguration): void {
+  prepareNewDatabase();
+  editingDatabaseId.value = database.id;
+  connectionUrl.value = database.url;
+  connectionToken.value =
+    database.token ?? (editingActiveDatabase.value ? activeToken.value : "");
+  rememberToken.value = Boolean(database.token);
+  updateStoredEncryptionKeyStatus(database.id);
+  rememberEncryptionKey.value = storedEncryptionKeyAvailable.value;
+  void focusDatabaseEditor();
+}
+
+async function focusDatabaseEditor(): Promise<void> {
+  await nextTick();
+  document.getElementById("github-settings-title")?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+}
+
+function closeDatabaseEditor(): void {
+  databaseEditorOpen.value = false;
+  editingDatabaseId.value = null;
+  qrScannerOpen.value = false;
+  closeQrCode();
+  connectionUrl.value = "";
+  connectionToken.value = "";
+  encryptionPassphrase.value = "";
+  generatedPassphrase.value = "";
+}
+
+function updateStoredEncryptionKeyStatus(
+  databaseId = activeEncryptionKeyId.value,
+): void {
   try {
     storedEncryptionKeyAvailable.value =
-      encryptionKeyStorage.get(activeEncryptionKeyId.value) !== null;
+      encryptionKeyStorage.get(databaseId) !== null;
   } catch (error) {
     encryptionError.value = getErrorMessage(error);
   }
@@ -269,7 +322,18 @@ async function connectDatabase(): Promise<void> {
     const existing = configuration.value.databases.find(
       (database) => database.id === address.id,
     );
+    if (editingDatabaseId.value && editingDatabaseId.value !== address.id) {
+      throw new Error(
+        "The repository URL of a saved database cannot be changed.",
+      );
+    }
+    if (!editingDatabaseId.value && existing) {
+      throw new Error(
+        "This repository is already configured. Edit it from the database list.",
+      );
+    }
     const activeTarget = configuration.value.activeDatabaseId === address.id;
+    await store.value.flush();
     const targetStore = activeTarget ? store.value : createStore(address.id);
     if (!activeTarget) {
       await targetStore.initialize();
@@ -470,10 +534,9 @@ async function selectDatabase(databaseId: string): Promise<void> {
     timezoneInput.value = targetStore.state.value?.timezone ?? "UTC";
     const database = activeDatabaseConfiguration.value;
     activeToken.value = database?.token ?? "";
-    connectionUrl.value = database?.url ?? "";
-    connectionToken.value = database?.token ?? "";
-    rememberToken.value = Boolean(database?.token);
-    updateStoredEncryptionKeyStatus();
+    if (!databaseEditorOpen.value) {
+      updateStoredEncryptionKeyStatus();
+    }
     if (database) {
       await refreshConfiguredDatabase(database, targetStore);
     }
@@ -649,7 +712,7 @@ function openCreateDialog(): void {
 }
 
 function openSettings(): void {
-  closeQrCode();
+  closeDatabaseEditor();
   appError.value = "";
   notice.value = "";
   settingsError.value = "";
@@ -661,10 +724,6 @@ function openSettings(): void {
   rememberEncryptionKey.value = false;
   showPassphrase.value = false;
   timezoneInput.value = state.value?.timezone ?? "UTC";
-  connectionUrl.value = activeDatabaseConfiguration.value?.url ?? "";
-  connectionToken.value =
-    activeDatabaseConfiguration.value?.token ?? activeToken.value;
-  rememberToken.value = Boolean(activeDatabaseConfiguration.value?.token);
   connectionError.value = "";
   try {
     storedEncryptionKeyAvailable.value =
@@ -677,7 +736,7 @@ function openSettings(): void {
 
 function closeSettings(): void {
   settingsOpen.value = false;
-  closeQrCode();
+  closeDatabaseEditor();
 }
 
 function openImportDialog(): void {
@@ -807,55 +866,76 @@ function downloadTextFile(
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-async function showRepositoryQr(): Promise<void> {
+async function showDatabaseQr(): Promise<void> {
+  qrError.value = "";
+  const generation = ++qrGeneration;
+  try {
+    const stored = editingDatabaseId.value
+      ? encryptionKeyStorage.get(editingDatabaseId.value)
+      : null;
+    const value = encodeDatabaseQr({
+      url: connectionUrl.value,
+      token: connectionToken.value,
+      passphrase: encryptionPassphrase.value || stored?.passphrase || "",
+    });
+    if (
+      !window.confirm(
+        "This QR code contains your GitHub token and encryption passphrase. Anyone who scans or photographs it can access your database. Continue?",
+      )
+    ) {
+      return;
+    }
+    const image = await QRCode.toDataURL(value, {
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 320,
+    });
+    if (generation === qrGeneration && databaseEditorOpen.value) {
+      qrImage.value = image;
+    }
+  } catch (error) {
+    if (generation === qrGeneration && databaseEditorOpen.value) {
+      qrError.value = `Could not create the database QR code: ${getErrorMessage(error)}`;
+    }
+  }
+}
+
+function applyScannedDatabaseQr(value: string): void {
+  qrScannerOpen.value = false;
   qrError.value = "";
   try {
-    const repository = parseGitHubRepositoryUrl(connectionUrl.value);
-    await generateQrCode("Repository URL", repository.url, false);
+    const credentials = decodeDatabaseQr(value);
+    const address = parseGitHubRepositoryUrl(credentials.url);
+    if (editingDatabaseId.value && editingDatabaseId.value !== address.id) {
+      throw new Error(
+        "This QR code belongs to a different repository. The saved URL cannot be changed.",
+      );
+    }
+    if (
+      !editingDatabaseId.value &&
+      configuration.value.databases.some(
+        (database) => database.id === address.id,
+      )
+    ) {
+      throw new Error(
+        "This repository is already configured. Edit it from the database list.",
+      );
+    }
+    if (!editingDatabaseId.value) {
+      connectionUrl.value = credentials.url;
+    }
+    connectionToken.value = credentials.token;
+    encryptionPassphrase.value = credentials.passphrase;
+    generatedPassphrase.value = "";
   } catch (error) {
     qrError.value = getErrorMessage(error);
   }
 }
 
-async function showTokenQr(): Promise<void> {
-  const token = connectionToken.value.trim();
-  if (!token) {
-    qrError.value = "Enter a GitHub access token before creating its QR code.";
-    return;
-  }
-  if (
-    !window.confirm(
-      "This QR code contains your GitHub access token. Anyone who scans or photographs it can use that token. Continue?",
-    )
-  ) {
-    return;
-  }
-  await generateQrCode("GitHub access token", token, true);
-}
-
-async function generateQrCode(
-  title: string,
-  value: string,
-  sensitive: boolean,
-): Promise<void> {
-  qrError.value = "";
-  try {
-    qrImage.value = await QRCode.toDataURL(value, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 320,
-    });
-    qrTitle.value = title;
-    qrSensitive.value = sensitive;
-  } catch (error) {
-    qrError.value = `Could not create the QR code: ${getErrorMessage(error)}`;
-  }
-}
-
 function closeQrCode(): void {
+  qrGeneration += 1;
   qrImage.value = "";
-  qrTitle.value = "";
-  qrSensitive.value = false;
+  qrError.value = "";
 }
 
 function closeEventDialog(): void {
@@ -1018,9 +1098,15 @@ async function deleteSavedEncryptionKey(): Promise<void> {
   encryptionError.value = "";
   encryptionNotice.value = "";
   try {
-    encryptionKeyStorage.delete(activeEncryptionKeyId.value);
+    if (!editingDatabaseId.value) {
+      throw new Error("Select a saved database before deleting its key.");
+    }
+    encryptionKeyStorage.delete(editingDatabaseId.value);
     storedEncryptionKeyAvailable.value = false;
-    activeEncryptionContext.value = null;
+    rememberEncryptionKey.value = false;
+    if (editingActiveDatabase.value) {
+      activeEncryptionContext.value = null;
+    }
     encryptionPassphrase.value = "";
     generatedPassphrase.value = "";
     encryptionNotice.value =
@@ -1121,7 +1207,7 @@ function getErrorMessage(error: unknown): string {
       </section>
 
       <template v-else-if="state">
-        <div v-if="appError" class="inline-alert" role="alert">
+        <div v-if="appError && !settingsOpen" class="inline-alert" role="alert">
           <span>{{ appError }}</span>
           <button
             class="icon-button"
@@ -1132,7 +1218,9 @@ function getErrorMessage(error: unknown): string {
             ×
           </button>
         </div>
-        <p v-if="notice" class="save-notice" role="status">{{ notice }}</p>
+        <p v-if="notice && !settingsOpen" class="save-notice" role="status">
+          {{ notice }}
+        </p>
 
         <header class="page-heading">
           <div>
@@ -1158,15 +1246,6 @@ function getErrorMessage(error: unknown): string {
               @click="openCreateDialog"
             >
               <span aria-hidden="true">＋</span> Add tracker
-            </button>
-            <button
-              v-if="activeDatabaseConfiguration"
-              class="button button-quiet"
-              type="button"
-              :disabled="connectionBusy || !hasPendingChanges"
-              @click="commitNow"
-            >
-              {{ connectionBusy ? "Working…" : "Commit now" }}
             </button>
             <p v-if="weeklyCommitDue" class="weekly-due" role="status">
               {{
@@ -1304,6 +1383,18 @@ function getErrorMessage(error: unknown): string {
             ×
           </button>
         </header>
+        <div v-if="appError" class="inline-alert" role="alert">
+          <span>{{ appError }}</span>
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Dismiss error"
+            @click="appError = ''"
+          >
+            ×
+          </button>
+        </div>
+        <p v-if="notice" class="save-notice" role="status">{{ notice }}</p>
         <section
           class="database-settings"
           aria-labelledby="database-settings-title"
@@ -1346,6 +1437,26 @@ function getErrorMessage(error: unknown): string {
           <p v-if="databaseSelectionError" class="form-error" role="alert">
             {{ databaseSelectionError }}
           </p>
+          <div class="database-list" aria-label="Saved GitHub databases">
+            <p v-if="!configuration.databases.length" class="helper-text">
+              No GitHub databases saved yet.
+            </p>
+            <button
+              v-for="database in configuration.databases"
+              :key="database.id"
+              class="database-list-item"
+              type="button"
+              :disabled="connectionBusy"
+              :aria-label="`Edit ${database.name} (${database.owner}/${database.repository})`"
+              @click="editGitHubDatabase(database)"
+            >
+              <span>
+                <strong>{{ database.name }}</strong>
+                <small>{{ database.owner }}/{{ database.repository }}</small>
+              </span>
+              <span class="muted">Edit</span>
+            </button>
+          </div>
           <button
             class="button button-quiet"
             type="button"
@@ -1353,6 +1464,15 @@ function getErrorMessage(error: unknown): string {
             @click="addGitHubDatabase"
           >
             Add GitHub database
+          </button>
+          <button
+            v-if="activeDatabaseConfiguration"
+            class="button button-quiet"
+            type="button"
+            :disabled="connectionBusy || !hasPendingChanges"
+            @click="commitNow"
+          >
+            {{ connectionBusy ? "Working…" : "Commit now" }}
           </button>
         </section>
         <form class="form-stack settings-form" @submit.prevent="saveTimezone">
@@ -1425,216 +1545,249 @@ function getErrorMessage(error: unknown): string {
           </div>
         </section>
 
-        <section
-          class="github-settings"
-          aria-labelledby="github-settings-title"
-        >
-          <div class="encryption-heading">
-            <div>
-              <p class="eyebrow">Encrypted remote storage</p>
-              <h3 id="github-settings-title">GitHub database</h3>
-            </div>
-          </div>
-          <label>
-            GitHub repository URL
-            <input
-              v-model="connectionUrl"
-              :disabled="connectionBusy"
-              autocomplete="url"
-              placeholder="https://github.com/owner/repository"
-            />
-          </label>
-          <label>
-            Fine-grained personal access token
-            <input
-              v-model="connectionToken"
-              :disabled="connectionBusy"
-              type="password"
-              autocomplete="off"
-              placeholder="Token with access to this repository"
-            />
-          </label>
-          <label class="remember-key">
-            <input
-              v-model="rememberToken"
-              type="checkbox"
-              :disabled="connectionBusy"
-            />
-            <span>Remember this GitHub token on this device</span>
-          </label>
-          <p class="helper-text">
-            Use a fine-grained token with Contents read/write access to this
-            repository. Remembered credentials are readable by anyone with
-            access to this browser profile; neither is uploaded to GitHub.
-          </p>
-          <p class="helper-text">
-            Connect a repository to add it to the database choices above. Adding
-            one does not replace Local only.
-          </p>
-          <div class="qr-actions">
-            <button
-              class="button button-quiet"
-              type="button"
-              :disabled="connectionBusy || !connectionUrl.trim()"
-              @click="showRepositoryQr"
-            >
-              Show repository URL QR
-            </button>
-            <button
-              v-if="connectionToken.trim()"
-              class="button button-quiet"
-              type="button"
-              :disabled="connectionBusy"
-              @click="showTokenQr"
-            >
-              Show access token QR
-            </button>
-          </div>
-          <p v-if="qrError" class="form-error" role="alert">{{ qrError }}</p>
-          <p v-if="connectionError" class="form-error" role="alert">
-            {{ connectionError }}
-          </p>
-        </section>
-
-        <section
-          class="encryption-settings"
-          aria-labelledby="encryption-settings-title"
-        >
-          <div class="encryption-heading">
-            <div>
-              <p class="eyebrow">At-rest repository protection</p>
-              <h3 id="encryption-settings-title">Encryption key</h3>
-            </div>
-            <span
-              class="key-status"
-              :class="{ 'key-active': activeEncryptionContext }"
-            >
-              {{
-                activeEncryptionContext
-                  ? "Ready this session"
-                  : storedEncryptionKeyAvailable
-                    ? "Saved on this device"
-                    : "Not configured"
-              }}
-            </span>
-          </div>
-
-          <p class="helper-text">
-            A passphrase will protect encrypted GitHub files. More than 20
-            characters is recommended; the generated key uses 32 random
-            characters. The current local working copy stays in browser storage,
-            and deleting a saved key does not erase it or change GitHub.
-          </p>
-
-          <div class="key-entry">
-            <label>
-              Encryption passphrase
-              <div class="password-control">
-                <input
-                  v-model="encryptionPassphrase"
-                  :disabled="connectionBusy"
-                  :type="showPassphrase ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  placeholder="Enter a passphrase"
-                />
-                <button
-                  class="text-button"
-                  type="button"
-                  :disabled="connectionBusy"
-                  @click="showPassphrase = !showPassphrase"
-                >
-                  {{ showPassphrase ? "Hide" : "Show" }}
-                </button>
+        <div v-if="databaseEditorOpen">
+          <section
+            class="github-settings"
+            aria-labelledby="github-settings-title"
+          >
+            <div class="encryption-heading">
+              <div>
+                <p class="eyebrow">Encrypted remote storage</p>
+                <h3 id="github-settings-title">
+                  {{
+                    editingDatabaseId
+                      ? "Edit GitHub database"
+                      : "Add GitHub database"
+                  }}
+                </h3>
               </div>
+              <button
+                class="text-button"
+                type="button"
+                :disabled="connectionBusy"
+                @click="closeDatabaseEditor"
+              >
+                Close editor
+              </button>
+            </div>
+            <label>
+              GitHub repository URL
+              <input
+                v-model="connectionUrl"
+                :disabled="connectionBusy"
+                :readonly="Boolean(editingDatabaseId)"
+                autocomplete="url"
+                placeholder="https://github.com/owner/repository"
+              />
             </label>
-            <button
-              class="button button-quiet"
-              type="button"
-              :disabled="connectionBusy"
-              @click="generatePassphrase"
-            >
-              Generate secure key
-            </button>
-          </div>
-
-          <div v-if="generatedPassphrase" class="generated-key" role="status">
-            <p>
-              Save this passphrase somewhere safe. It cannot be recovered if
-              lost.
+            <label>
+              Fine-grained personal access token
+              <input
+                v-model="connectionToken"
+                :disabled="connectionBusy"
+                type="password"
+                autocomplete="off"
+                placeholder="Token with access to this repository"
+              />
+            </label>
+            <label class="remember-key">
+              <input
+                v-model="rememberToken"
+                type="checkbox"
+                :disabled="connectionBusy"
+              />
+              <span>Remember this GitHub token on this device</span>
+            </label>
+            <p class="helper-text">
+              Use a fine-grained token with Contents read/write access to this
+              repository. Remembered credentials are readable by anyone with
+              access to this browser profile; neither is uploaded to GitHub.
             </p>
-            <code>{{ generatedPassphrase }}</code>
-            <button
-              class="text-button"
-              type="button"
-              :disabled="connectionBusy"
-              @click="copyGeneratedPassphrase"
-            >
-              Copy passphrase
-            </button>
-          </div>
-
-          <label class="remember-key">
-            <input
-              v-model="rememberEncryptionKey"
-              type="checkbox"
-              :disabled="connectionBusy"
-            />
-            <span>Remember this passphrase on this device for convenience</span>
-          </label>
-          <p class="helper-text">
-            A locally remembered passphrase is readable by anyone with access to
-            this browser profile.
-          </p>
-
-          <p v-if="encryptionNotice" class="save-notice" role="status">
-            {{ encryptionNotice }}
-          </p>
-          <div class="key-actions">
-            <button
-              class="button button-primary"
-              type="button"
-              :disabled="connectionBusy"
-              @click="useEncryptionKey"
-            >
-              Use key for this session
-            </button>
-            <button
-              class="button button-primary"
-              type="button"
-              :disabled="connectionBusy"
-              @click="connectDatabase"
-            >
-              {{ connectionBusy ? "Connecting…" : "Connect or initialize" }}
-            </button>
-            <button
-              v-if="storedEncryptionKeyAvailable"
-              class="button button-quiet"
-              type="button"
-              :disabled="connectionBusy"
-              @click="unlockSavedEncryptionKey"
-            >
-              Use saved key
-            </button>
-          </div>
-
-          <div v-if="storedEncryptionKeyAvailable" class="delete-key-warning">
-            <p>
-              Deleting the locally stored encryption key may make the database
-              inaccessible unless the key is available elsewhere.
+            <p class="helper-text">
+              {{
+                editingDatabaseId
+                  ? "Repository URLs cannot be changed. Add another database to use a different repository."
+                  : "Connect a repository to add it to the database choices above. Adding one does not replace Local only."
+              }}
             </p>
-            <button
-              class="text-button text-danger"
-              type="button"
-              :disabled="connectionBusy"
-              @click="deleteSavedEncryptionKey"
-            >
-              Delete locally stored key
-            </button>
-          </div>
-          <p v-if="encryptionError" class="form-error" role="alert">
-            {{ encryptionError }}
-          </p>
-        </section>
+            <div class="qr-actions">
+              <button
+                class="button button-quiet"
+                type="button"
+                :disabled="connectionBusy"
+                @click="qrScannerOpen = true"
+              >
+                Scan database QR
+              </button>
+              <button
+                class="button button-quiet"
+                type="button"
+                :disabled="connectionBusy"
+                @click="showDatabaseQr"
+              >
+                Show database QR
+              </button>
+            </div>
+            <p v-if="qrError" class="form-error" role="alert">{{ qrError }}</p>
+          </section>
+
+          <section
+            class="encryption-settings"
+            aria-labelledby="encryption-settings-title"
+          >
+            <div class="encryption-heading">
+              <div>
+                <p class="eyebrow">At-rest repository protection</p>
+                <h3 id="encryption-settings-title">Encryption key</h3>
+              </div>
+              <span
+                class="key-status"
+                :class="{
+                  'key-active':
+                    editingActiveDatabase && activeEncryptionContext,
+                }"
+              >
+                {{
+                  editingActiveDatabase && activeEncryptionContext
+                    ? "Ready this session"
+                    : storedEncryptionKeyAvailable
+                      ? "Saved on this device"
+                      : "Not configured"
+                }}
+              </span>
+            </div>
+
+            <p class="helper-text">
+              A passphrase will protect encrypted GitHub files. More than 20
+              characters is recommended; the generated key uses 32 random
+              characters. The current local working copy stays in browser
+              storage, and deleting a saved key does not erase it or change
+              GitHub.
+            </p>
+
+            <div class="key-entry">
+              <label>
+                Encryption passphrase
+                <div class="password-control">
+                  <input
+                    v-model="encryptionPassphrase"
+                    :disabled="connectionBusy"
+                    :type="showPassphrase ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    placeholder="Enter a passphrase"
+                  />
+                  <button
+                    class="text-button"
+                    type="button"
+                    :disabled="connectionBusy"
+                    @click="showPassphrase = !showPassphrase"
+                  >
+                    {{ showPassphrase ? "Hide" : "Show" }}
+                  </button>
+                </div>
+              </label>
+              <button
+                class="button button-quiet"
+                type="button"
+                :disabled="connectionBusy"
+                @click="generatePassphrase"
+              >
+                Generate secure key
+              </button>
+            </div>
+
+            <div v-if="generatedPassphrase" class="generated-key" role="status">
+              <p>
+                Save this passphrase somewhere safe. It cannot be recovered if
+                lost.
+              </p>
+              <code>{{ generatedPassphrase }}</code>
+              <button
+                class="text-button"
+                type="button"
+                :disabled="connectionBusy"
+                @click="copyGeneratedPassphrase"
+              >
+                Copy passphrase
+              </button>
+            </div>
+
+            <label class="remember-key">
+              <input
+                v-model="rememberEncryptionKey"
+                type="checkbox"
+                :disabled="connectionBusy || storedEncryptionKeyAvailable"
+              />
+              <span
+                >Remember this passphrase on this device for convenience</span
+              >
+            </label>
+            <p class="helper-text">
+              A locally remembered passphrase is readable by anyone with access
+              to this browser profile. Use Delete locally stored key to remove a
+              saved passphrase.
+            </p>
+
+            <p v-if="encryptionNotice" class="save-notice" role="status">
+              {{ encryptionNotice }}
+            </p>
+            <div class="key-actions">
+              <button
+                v-if="editingActiveDatabase && storedEncryptionKeyAvailable"
+                class="button button-primary"
+                type="button"
+                :disabled="connectionBusy"
+                @click="useEncryptionKey"
+              >
+                Use key for this session
+              </button>
+              <button
+                class="button button-primary"
+                type="button"
+                :disabled="connectionBusy"
+                @click="connectDatabase"
+              >
+                {{
+                  connectionBusy
+                    ? "Connecting…"
+                    : editingDatabaseId
+                      ? "Save and connect"
+                      : "Connect or initialize"
+                }}
+              </button>
+              <button
+                v-if="storedEncryptionKeyAvailable && editingActiveDatabase"
+                class="button button-quiet"
+                type="button"
+                :disabled="connectionBusy"
+                @click="unlockSavedEncryptionKey"
+              >
+                Use saved key
+              </button>
+            </div>
+            <p v-if="connectionError" class="form-error" role="alert">
+              {{ connectionError }}
+            </p>
+
+            <div v-if="storedEncryptionKeyAvailable" class="delete-key-warning">
+              <p>
+                Deleting the locally stored encryption key may make the database
+                inaccessible unless the key is available elsewhere.
+              </p>
+              <button
+                class="text-button text-danger"
+                type="button"
+                :disabled="connectionBusy"
+                @click="deleteSavedEncryptionKey"
+              >
+                Delete locally stored key
+              </button>
+            </div>
+            <p v-if="encryptionError" class="form-error" role="alert">
+              {{ encryptionError }}
+            </p>
+          </section>
+        </div>
       </section>
     </div>
 
@@ -1652,7 +1805,7 @@ function getErrorMessage(error: unknown): string {
         <header class="modal-header">
           <div>
             <p class="eyebrow">Device transfer</p>
-            <h2 id="qr-title">{{ qrTitle }}</h2>
+            <h2 id="qr-title">Database connection</h2>
           </div>
           <button
             class="icon-button"
@@ -1666,15 +1819,12 @@ function getErrorMessage(error: unknown): string {
         <img
           class="qr-image"
           :src="qrImage"
-          :alt="`QR code containing ${qrTitle}`"
+          alt="QR code containing the repository URL, GitHub token, and encryption passphrase"
         />
-        <p v-if="qrSensitive" class="qr-warning" role="alert">
-          Anyone who scans or photographs this code can use your GitHub access
-          token. It is not uploaded or saved by Daymark.
-        </p>
-        <p v-else class="helper-text">
-          This code contains only the GitHub repository URL. It does not contain
-          an access token or encryption key.
+        <p class="qr-warning" role="alert">
+          Anyone who scans or photographs this code can use your GitHub token
+          and encryption passphrase to access your database. The code is not
+          uploaded or saved by Daymark.
         </p>
         <footer class="modal-actions">
           <button
@@ -1687,6 +1837,11 @@ function getErrorMessage(error: unknown): string {
         </footer>
       </section>
     </div>
+    <DatabaseQrScanner
+      v-if="qrScannerOpen"
+      @scanned="applyScannedDatabaseQr"
+      @cancel="qrScannerOpen = false"
+    />
 
     <footer class="app-footer">
       <span>Private by design</span>

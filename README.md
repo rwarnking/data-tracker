@@ -29,7 +29,7 @@ stores its working copy locally, with no application server.
 - Configure multiple GitHub repositories, merge remote updates, and commit changes manually.
 - Automatically commit pending changes weekly while the app is open; failed attempts remain pending for retry.
 - Import validated JSON or plain-text data, and export plaintext JSON or analysis graphics as SVG.
-- Share repository URLs or GitHub tokens by QR code, with an explicit warning before showing a token.
+- Transfer GitHub database connection details between devices using a QR code.
 - Preserve pending changes across failures, including event-ID collisions and remote branch races.
 
 GitHub repositories contain only encrypted database files; the local IndexedDB
@@ -42,20 +42,27 @@ Start the app with `npm run dev`, then open the local URL shown in the terminal.
 Create a tracker and record events from the Tracking view; use History to review
 or edit pending events. Analysis shows a tracker’s monthly heatmap and aggregated
 bar chart, with selectable dates and underlying events. Settings lets you change
-the timezone, choose between Local only and configured GitHub databases, and add
-another repository with a fine-grained token and encryption passphrase. Each
+the timezone, choose between Local only and configured GitHub databases, edit
+saved credentials, and add another repository with a fine-grained token and encryption passphrase. Each
 GitHub repository is a separate database; adding one does not replace Local only.
 The token needs Contents read/write access to that repository. The repository
 must be empty for a new database, or contain an existing database
 at `main/database.enc`. Avoid changing the repository during initialization:
 GitHub cannot atomically verify it remains empty while creating the first file.
-Use **Commit now** to publish pending changes; a weekly
+Use **Commit now** in Settings to publish pending changes; a weekly
 commit is attempted automatically while the app is open, with manual commits
 also available. Branch races are refreshed and retried once; failed commits
 remain pending and are retried after two hours while the app stays open.
 Remembering a token or passphrase is optional and stores it in the browser profile.
 The repository URL is saved after a successful connection; select **Remember this
 GitHub token on this device** to save the token as well.
+Saved repository URLs cannot be edited; add a separate database for another
+repository. In the database editor, **Show database QR** displays the repository
+URL, token, and encryption passphrase together after confirmation. Anyone who
+scans or photographs it can access the database, so share it only in private.
+Use **Scan database QR** on the other device to fill the connection fields;
+camera access requires HTTPS or localhost and permission. Scanning does not
+connect or remember credentials until you explicitly choose to do so.
 Settings also provides guarded data export and preview-based import. The
 application shell can be reopened offline after its first successful load;
 GitHub operations still require a network connection.

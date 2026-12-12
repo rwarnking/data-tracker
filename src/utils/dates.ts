@@ -128,11 +128,15 @@ export function localDateTimeToUtc(
   return new Date(candidates[0]).toISOString();
 }
 
-export function formatInTimeZone(timestamp: string, timeZone: string): string {
+export function formatInTimeZone(
+  timestamp: string,
+  timeZone: string,
+  timeStyle: "short" | "medium" = "short",
+): string {
   assertUtcTimestamp(timestamp);
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
-    timeStyle: "short",
+    timeStyle,
     timeZone,
   }).format(new Date(timestamp));
 }

@@ -1,7 +1,7 @@
 {
   "name": "personal-data-tracker",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "d3-scale": "^4.0.3",
+    "jsqr": "^1.4.0",
     "qrcode": "^1.5.4",
     "vue": "^3.5.13"
   },

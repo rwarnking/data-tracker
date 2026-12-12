@@ -300,6 +300,17 @@ h3 {
   background: var(--surface-hover);
 }
 
+.button-danger {
+  border-color: rgb(255 133 133 / 35%);
+  background: rgb(255 133 133 / 12%);
+  color: #ffc0c0;
+}
+
+.button-danger:hover:not(:disabled) {
+  border-color: rgb(255 133 133 / 55%);
+  background: rgb(255 133 133 / 20%);
+}
+
 .tracker-list {
   display: flex;
   flex-direction: column;
@@ -308,7 +319,8 @@ h3 {
 
 .tracker-card {
   position: relative;
-  padding: 23px 25px 20px;
+  container-type: inline-size;
+  padding: 18px 22px 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: linear-gradient(145deg, rgb(28 37 49 / 98%), rgb(23 30 40 / 98%));
@@ -317,22 +329,16 @@ h3 {
 
 .tracker-card-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
-  margin-bottom: 21px;
+  margin-bottom: 8px;
 }
 
 .tracker-card h2 {
   margin: 0;
   font-size: 19px;
   font-weight: 700;
-}
-
-.tracker-card-header .eyebrow {
-  margin-bottom: 5px;
-  color: #8290a1;
-  font-size: 9px;
 }
 
 .tracker-menu {
@@ -393,25 +399,39 @@ h3 {
   background: var(--surface-hover);
 }
 
+.timer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
 .timer-display {
-  margin: 3px 0 0;
   color: var(--text);
   font-family: Manrope, sans-serif;
-  font-size: clamp(32px, 6vw, 43px);
+  font-size: 43px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   letter-spacing: -0.055em;
   line-height: 1.15;
 }
 
-.timer-started {
-  margin: 7px 0 17px;
+.timer-history {
+  margin: 0 0 4px;
   font-size: 12px;
+}
+
+.timer-history p {
+  margin: 0;
 }
 
 .timer-actions {
   display: flex;
   gap: 9px;
+}
+
+.timer-primary {
+  width: 88px;
 }
 
 .value-input {
@@ -433,19 +453,29 @@ input::placeholder {
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  margin: 19px 0 0;
-  padding-top: 14px;
+  margin: 14px 0 0;
+  padding-top: 10px;
   border-top: 1px solid rgb(255 255 255 / 6%);
   font-size: 11px;
 }
 
-.last-tracked :where(span:nth-child(2)) {
+.timer-row + .last-tracked {
+  margin-top: 4px;
+}
+
+.last-tracked > :where(span:nth-child(2)) {
   color: #d7e0eb;
   font-weight: 500;
 }
 
-.last-tracked :where(span:last-child) {
+.last-tracked > :where(span:last-child) {
   margin-left: auto;
+}
+
+@container (width < 400px) {
+  .last-tracked-suffix {
+    display: none;
+  }
 }
 
 .empty-card {
@@ -721,6 +751,40 @@ input::placeholder {
   border-bottom: 1px solid var(--border);
 }
 
+.database-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.database-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  cursor: pointer;
+  text-align: left;
+}
+
+.database-list-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.database-list-item strong,
+.database-list-item small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.database-list-item small {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
 .transfer-settings {
   display: flex;
   flex-direction: column;
@@ -914,6 +978,14 @@ input::placeholder {
   padding: 10px;
   border-radius: 12px;
   background: #fff;
+}
+
+.qr-video {
+  display: block;
+  width: 100%;
+  margin: 18px 0;
+  border-radius: 12px;
+  background: #111821;
 }
 
 .qr-warning {
@@ -1726,7 +1798,7 @@ input::placeholder {
   }
 
   .tracker-card {
-    padding: 20px 19px 17px;
+    padding: 16px 17px 14px;
   }
 
   .history-section {
@@ -1885,6 +1957,23 @@ input::placeholder {
 }
 
 @media (width <= 390px) {
+  .timer-row {
+    gap: 8px;
+  }
+
+  .timer-actions {
+    gap: 6px;
+  }
+
+  .timer-actions .button {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .timer-primary {
+    width: 76px;
+  }
+
   .topbar {
     gap: 8px;
     padding-right: 12px;
@@ -1928,5 +2017,20 @@ input::placeholder {
   .modal-panel {
     padding-right: 14px;
     padding-left: 14px;
+  }
+}
+
+@media (width <= 300px) {
+  .timer-row {
+    gap: 6px;
+  }
+
+  .timer-actions .button {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .timer-primary {
+    width: 70px;
   }
 }
