@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBarChartSvg, createHeatmapSvg } from "../src/services/analysisSvg";
+import { createBarChartSvg, createHeatmapSvg, createLineChartSvg } from "../src/services/analysisSvg";
 import type { AnalysisBucket, HeatmapCell } from "../src/services/analysis";
 import type { Tracker } from "../src/types/tracker";
 
@@ -45,5 +45,22 @@ describe("analysis SVG exports", () => {
     expect(svg).toContain('role="img"');
     expect(svg).toContain("Sleep &lt;&amp;&gt;");
     expect(svg).toContain('fill="#e2757d"');
+  });
+
+  it("exports line values, labels and axes safely", () => {
+    const svg = createLineChartSvg({
+      minimum: -2,
+      maximum: 3,
+      zero: 140,
+      series: [{
+        tracker,
+        color: "#61ddc3",
+        segments: [[{ x: 55, y: 120, date: "2026-12-01", value: -2 }]],
+      }],
+    }, "2026-12-01", "2026-12-02", "numeric");
+    expect(svg).toContain("Sleep &lt;&amp;&gt;");
+    expect(svg).toContain("2026-12-01: -2");
+    expect(svg).toContain("2026-12-02");
+    expect(svg).toContain('fill="#61ddc3"');
   });
 });

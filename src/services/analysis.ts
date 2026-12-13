@@ -3,6 +3,7 @@ import type { Tracker } from "../types/tracker";
 import { getZonedCalendarDate } from "../utils/dates";
 
 export type AnalysisGranularity = "day" | "week" | "month";
+export type AnalysisMetric = "count" | "duration" | "average" | "sum" | "daily-average";
 
 export interface AnalysisBucket {
   key: string;
@@ -36,6 +37,7 @@ export function aggregateEvents(
   startDate: string,
   endDate: string,
   granularity: AnalysisGranularity,
+  metric?: AnalysisMetric,
 ): AnalysisBucket[] {
   assertDateRange(startDate, endDate);
 
@@ -84,7 +86,9 @@ export function aggregateEvents(
       key,
       startDate: bucket.startDate,
       endDate: getBucketEndDate(bucket.startDate, granularity),
-      value: getAggregatedValue(tracker, bucket),
+      value: getAggregatedValue(tracker, bucket, metric, countDaysInRange(
+        bucket.startDate, getBucketEndDate(bucket.startDate, granularity), startDate, endDate,
+      )),
       eventCount: bucketEvents.length,
       events: bucketEvents,
     };
@@ -97,6 +101,8 @@ export function getMonthlyHeatmap(
   timeZone: string,
   year: number,
   month: number,
+  metric?: AnalysisMetric,
+  scaleMaximum?: number,
 ): HeatmapCell[] {
   assertMonth(year, month);
   const firstDate = formatCalendarDate(year, month, 1);
@@ -112,13 +118,11 @@ export function getMonthlyHeatmap(
     firstDate,
     lastDate,
     "day",
+    metric,
   );
   const bucketByDate = new Map(buckets.map((bucket) => [bucket.startDate, bucket]));
   const values = buckets.map((bucket) => bucket.value);
-  const maxMagnitude = Math.max(
-    0,
-    ...values.map((value) => Math.abs(value)),
-  );
+  const maxMagnitude = scaleMaximum ?? Math.max(0, ...values.map((value) => Math.abs(value)));
   const leadingCells = (getUtcDate(firstDate).getUTCDay() + 6) % 7;
   const numberOfDays = getUtcDate(lastDate).getUTCDate();
   const totalCells = Math.ceil((leadingCells + numberOfDays) / 7) * 7;
@@ -152,14 +156,56 @@ export function getMonthlyHeatmap(
       value,
       eventCount: bucket?.eventCount ?? 0,
       events: bucket?.events ?? [],
-      intensity: maxMagnitude === 0
+      intensity: value === 0 || maxMagnitude === 0
         ? 0
-        : Math.max(1, Math.ceil((Math.abs(value) / maxMagnitude) * 4)),
+        : Math.min(4, Math.max(1, Math.ceil((Math.abs(value) / maxMagnitude) * 4))),
       polarity: value < 0 ? "negative" : value > 0 ? "positive" : "neutral",
     });
   }
 
   return cells;
+}
+
+export function getRecordedDailyValues(
+  tracker: Tracker,
+  events: readonly Event[],
+  timeZone: string,
+  metric?: AnalysisMetric,
+): AnalysisBucket[] {
+  const grouped = new Map<string, MutableBucket>();
+  const bucketFor = (date: string) => {
+    let bucket = grouped.get(date);
+    if (!bucket) {
+      bucket = createMutableBucket(date);
+      grouped.set(date, bucket);
+    }
+    return bucket;
+  };
+  for (const event of events) {
+    if (event.trackerId !== tracker.id || event.type !== tracker.type) continue;
+    if (event.type === "timerange") {
+      for (const segment of event.segments) {
+        forEachTimerangeDay(event.id, Date.parse(segment.start), Date.parse(segment.end), timeZone, (date, duration) => {
+          const bucket = bucketFor(date);
+          bucket.durationMs += duration;
+          bucket.events.set(event.id, event);
+        });
+      }
+    } else {
+      const bucket = bucketFor(getZonedCalendarDate(event.timestamp, timeZone));
+      bucket.events.set(event.id, event);
+      if (event.type === "timestamp") bucket.timestampCount += 1;
+      else bucket.numericEvents.push(event);
+    }
+  }
+  return Array.from(grouped.values(), (bucket) => ({
+    key: bucket.startDate,
+    startDate: bucket.startDate,
+    endDate: bucket.startDate,
+    value: getAggregatedValue(tracker, bucket, metric, 1),
+    eventCount: bucket.events.size,
+    events: Array.from(bucket.events.values()).sort((a, b) => getEventTimestamp(a) - getEventTimestamp(b)),
+  })).sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
 export function getEventTimestamp(event: Event): number {
@@ -245,25 +291,37 @@ function aggregateTimeranges(
     }
 
     for (const segment of event.segments) {
-      let cursor = Math.max(Date.parse(segment.start), rangeStart);
+      const cursor = Math.max(Date.parse(segment.start), rangeStart);
       const segmentEnd = Math.min(Date.parse(segment.end), rangeEnd);
-      while (cursor < segmentEnd) {
-        const date = getZonedCalendarDate(new Date(cursor).toISOString(), timeZone);
-        const nextDay = getStartOfZonedDay(addCalendarDays(date, 1), timeZone);
-        const sliceEnd = Math.min(segmentEnd, nextDay);
-        if (sliceEnd <= cursor) {
-          throw new RangeError(`Unable to split timerange event ${event.id} at a calendar-day boundary.`);
-        }
-
+      forEachTimerangeDay(event.id, cursor, segmentEnd, timeZone, (date, duration) => {
         const key = getBucketStartDate(date, granularity);
         const bucket = grouped.get(key);
         if (bucket) {
-          bucket.durationMs += sliceEnd - cursor;
+          bucket.durationMs += duration;
           bucket.events.set(event.id, event);
         }
-        cursor = sliceEnd;
-      }
+      });
     }
+  }
+}
+
+function forEachTimerangeDay(
+  eventId: string,
+  start: number,
+  end: number,
+  timeZone: string,
+  visit: (date: string, duration: number) => void,
+): void {
+  let cursor = start;
+  while (cursor < end) {
+    const date = getZonedCalendarDate(new Date(cursor).toISOString(), timeZone);
+    const nextDay = getStartOfZonedDay(addCalendarDays(date, 1), timeZone);
+    const sliceEnd = Math.min(end, nextDay);
+    if (sliceEnd <= cursor) {
+      throw new RangeError(`Unable to split timerange event ${eventId} at a calendar-day boundary.`);
+    }
+    visit(date, sliceEnd - cursor);
+    cursor = sliceEnd;
   }
 }
 
@@ -288,12 +346,18 @@ function getStartOfZonedDay(date: string, timeZone: string): number {
   return high;
 }
 
-function getAggregatedValue(tracker: Tracker, bucket: MutableBucket): number {
+function getAggregatedValue(
+  tracker: Tracker,
+  bucket: MutableBucket,
+  metric?: AnalysisMetric,
+  dayCount = 1,
+): number {
+  if (metric === "count") return bucket.events.size;
   if (tracker.type === "timestamp") {
-    return bucket.timestampCount;
+    return metric === "daily-average" ? bucket.timestampCount / dayCount : bucket.timestampCount;
   }
   if (tracker.type === "timerange") {
-    return bucket.durationMs;
+    return metric === "daily-average" ? bucket.durationMs / dayCount : bucket.durationMs;
   }
 
   const values = bucket.numericEvents.map((event) => event.value);
@@ -301,7 +365,10 @@ function getAggregatedValue(tracker: Tracker, bucket: MutableBucket): number {
     return 0;
   }
 
-  switch (tracker.aggregation) {
+  if (metric === "daily-average") {
+    return values.reduce((total, value) => total + value, 0) / dayCount;
+  }
+  switch (metric === "sum" || metric === "average" ? metric : tracker.aggregation) {
     case "sum":
       return values.reduce((total, value) => total + value, 0);
     case "average":
@@ -317,6 +384,12 @@ function getAggregatedValue(tracker: Tracker, bucket: MutableBucket): number {
         getEventTimestamp(event) > getEventTimestamp(latest) ? event : latest,
       ).value;
   }
+}
+
+function countDaysInRange(bucketStart: string, bucketEnd: string, rangeStart: string, rangeEnd: string): number {
+  const start = bucketStart > rangeStart ? bucketStart : rangeStart;
+  const end = bucketEnd < rangeEnd ? bucketEnd : rangeEnd;
+  return Math.round((getUtcDate(end).getTime() - getUtcDate(start).getTime()) / 86_400_000) + 1;
 }
 
 function createMutableBucket(startDate: string): MutableBucket {

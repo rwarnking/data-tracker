@@ -4,6 +4,7 @@ import type {
   LocalDatabaseState,
   LocalEventRecord,
   LocalEventUpdate,
+  HourFormat,
 } from "../types/localDatabase";
 import type { NewTracker, Tracker } from "../types/tracker";
 import {
@@ -236,10 +237,13 @@ export class LocalDatabaseStore {
     });
   }
 
-  setTimezone(timezone: string): Promise<void> {
+  setTimezone(timezone: string, hourFormat?: HourFormat): Promise<void> {
     return this.update((state) => {
       createDatabaseSnapshot(timezone, state.trackers, state.events.map(({ event }) => event));
       state.timezone = timezone;
+      if (hourFormat !== undefined) {
+        state.hourFormat = hourFormat;
+      }
     });
   }
 
@@ -373,6 +377,9 @@ export function createEmptyLocalDatabaseState(
 function validateLocalDatabaseState(state: LocalDatabaseState): void {
   if (!state || state.version !== 1) {
     throw new TypeError("Unsupported or invalid local database state.");
+  }
+  if (state.hourFormat !== undefined && !["system", "12", "24"].includes(state.hourFormat)) {
+    throw new TypeError("Hour format must be system, 12, or 24.");
   }
   createDatabaseSnapshot(
     state.timezone,

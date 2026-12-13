@@ -4,6 +4,7 @@ import type { TimerSession } from "../services/timerSession";
 import type { Tracker } from "./tracker";
 
 export type LocalEventStatus = "pending" | "committed";
+export type HourFormat = "system" | "12" | "24";
 
 export interface LocalEventRecord {
   event: Event;
@@ -20,6 +21,7 @@ export interface LocalActivityEntry {
 export interface LocalDatabaseState {
   version: 1;
   timezone: string;
+  hourFormat?: HourFormat;
   trackers: Tracker[];
   events: LocalEventRecord[];
   timerSessions: TimerSession[];

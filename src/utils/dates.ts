@@ -1,3 +1,5 @@
+import type { HourFormat } from "../types/localDatabase";
+
 export type AmbiguousTimeDisambiguation = "earlier" | "later" | "reject";
 
 export interface LocalDateTimeOptions {
@@ -133,12 +135,14 @@ export function formatInTimeZone(
   timestamp: string,
   timeZone: string,
   timeStyle: "short" | "medium" = "short",
+  hourFormat: HourFormat = "system",
 ): string {
   assertUtcTimestamp(timestamp);
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle,
     timeZone,
+    ...(hourFormat === "system" ? {} : { hourCycle: hourFormat === "12" ? "h12" : "h23" }),
   }).format(new Date(timestamp));
 }
 

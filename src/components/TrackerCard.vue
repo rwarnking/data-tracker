@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { Event } from "../types/event";
-import type { LocalEventRecord } from "../types/localDatabase";
+import type { HourFormat, LocalEventRecord } from "../types/localDatabase";
 import type { TimerSession } from "../services/timerSession";
 import type { Tracker } from "../types/tracker";
 import { formatInTimeZone } from "../utils/dates";
@@ -10,6 +10,7 @@ const props = withDefaults(
   defineProps<{
     tracker: Tracker;
     timezone: string;
+    hourFormat?: HourFormat;
     events: LocalEventRecord[];
     session?: TimerSession;
     disabled?: boolean;
@@ -25,7 +26,9 @@ const emit = defineEmits<{
 
 const numericValue = ref<string | number>("");
 const clock = ref(Date.now());
+const trackingHighlight = ref(false);
 let clockInterval: ReturnType<typeof setInterval> | undefined;
+let highlightTimeout: ReturnType<typeof setTimeout> | undefined;
 
 const lastEvent = computed(
   () =>
@@ -50,6 +53,8 @@ const elapsedMilliseconds = computed(() => {
         Math.max(0, clock.value - Date.parse(session.activeSegmentStart))
     : completed;
 });
+
+const timerText = computed(() => formatDuration(elapsedMilliseconds.value));
 
 const timerHistory = computed(() => {
   const session = props.session;
@@ -91,16 +96,24 @@ onUnmounted(() => {
   if (clockInterval) {
     clearInterval(clockInterval);
   }
+  if (highlightTimeout) {
+    clearTimeout(highlightTimeout);
+  }
 });
 
 function track(): void {
-  if (props.tracker.type !== "numeric") {
-    emit("track");
+  if (props.tracker.type === "numeric" && !canTrackNumeric.value) {
     return;
   }
-  const value = Number(numericValue.value);
-  if (canTrackNumeric.value) {
-    emit("track", value);
+  trackingHighlight.value = true;
+  clearTimeout(highlightTimeout);
+  highlightTimeout = setTimeout(() => {
+    trackingHighlight.value = false;
+  }, 50);
+  if (props.tracker.type === "numeric") {
+    emit("track", Number(numericValue.value));
+  } else {
+    emit("track");
   }
 }
 
@@ -140,9 +153,28 @@ function timeAgo(timestamp: number): string {
 </script>
 
 <template>
-  <article class="tracker-card">
-    <header class="tracker-card-header">
+  <article
+    class="tracker-card"
+    :class="{
+      'tracker-card-running':
+        tracker.type === 'timerange' && session?.activeSegmentStart,
+      'tracker-card-highlight': trackingHighlight,
+    }"
+  >
+    <header
+      class="tracker-card-header"
+      :class="{ 'timestamp-header': tracker.type === 'timestamp' }"
+    >
       <h2>{{ tracker.label }}</h2>
+      <button
+        v-if="tracker.type === 'timestamp'"
+        class="button button-primary"
+        type="button"
+        :disabled="disabled"
+        @click="track"
+      >
+        Track now
+      </button>
       <details class="tracker-menu">
         <summary aria-label="Tracker menu">⋮</summary>
         <div class="tracker-menu-panel">
@@ -157,12 +189,18 @@ function timeAgo(timestamp: number): string {
       <div v-if="timerHistory.length" class="muted timer-history">
         <p v-for="(entry, index) in timerHistory" :key="index">
           {{ entry.action }}:
-          {{ formatInTimeZone(entry.timestamp, timezone, "medium") }}
+          {{
+            formatInTimeZone(entry.timestamp, timezone, "medium", hourFormat)
+          }}
         </p>
       </div>
-      <div class="timer-row">
-        <div class="timer-display" aria-live="off">
-          {{ formatDuration(elapsedMilliseconds) }}
+      <div class="timer-row" :class="{ 'timer-row-idle': !session }">
+        <div
+          class="timer-display"
+          :style="{ '--timer-font-scale': Math.min(1, 8 / timerText.length) }"
+          aria-live="off"
+        >
+          {{ timerText }}
         </div>
         <div class="timer-actions">
           <template v-if="!session">
@@ -216,13 +254,7 @@ function timeAgo(timestamp: number): string {
     </template>
 
     <template v-else-if="tracker.type === 'numeric'">
-      <label class="value-input">
-        <span
-          >Value
-          <span v-if="tracker.unit" class="muted"
-            >({{ tracker.unit }})</span
-          ></span
-        >
+      <div class="numeric-row">
         <input
           v-model="numericValue"
           type="number"
@@ -231,26 +263,18 @@ function timeAgo(timestamp: number): string {
           :disabled="disabled"
           :aria-label="`Value for ${tracker.label}`"
         />
-      </label>
-      <button
-        class="button button-primary"
-        type="button"
-        :disabled="disabled || !canTrackNumeric"
-        @click="track"
-      >
-        Track now
-      </button>
-    </template>
-
-    <template v-else>
-      <button
-        class="button button-primary"
-        type="button"
-        :disabled="disabled"
-        @click="track"
-      >
-        Track now
-      </button>
+        <span v-if="tracker.unit" class="numeric-unit muted">{{
+          tracker.unit
+        }}</span>
+        <button
+          class="button button-primary"
+          type="button"
+          :disabled="disabled || !canTrackNumeric"
+          @click="track"
+        >
+          Track now
+        </button>
+      </div>
     </template>
 
     <p v-if="lastEvent" class="last-tracked">
@@ -262,6 +286,8 @@ function timeAgo(timestamp: number): string {
           formatInTimeZone(
             new Date(eventTime(lastEvent)).toISOString(),
             timezone,
+            "short",
+            hourFormat,
           )
         }}<template v-if="lastEvent.type === 'timerange'">
           +

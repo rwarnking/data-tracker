@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import AnalysisView from "./components/AnalysisView.vue";
 import ImportDialog from "./components/ImportDialog.vue";
 import EventDialog from "./components/EventDialog.vue";
-import EventHistory from "./components/EventHistory.vue";
 import TrackerCard from "./components/TrackerCard.vue";
 import TrackerCreateDialog from "./components/TrackerCreateDialog.vue";
 import DatabaseQrScanner from "./components/DatabaseQrScanner.vue";
@@ -14,13 +13,13 @@ import EncryptionKeySettings from "./components/settings/EncryptionKeySettings.v
 import { useDatabaseConnections } from "./composables/useDatabaseConnections";
 import { useDataTransfer } from "./composables/useDataTransfer";
 import type { Event } from "./types/event";
-import type { LocalEventUpdate } from "./types/localDatabase";
+import type { HourFormat, LocalEventUpdate } from "./types/localDatabase";
 import type { NewTracker, Tracker } from "./types/tracker";
 import type { TimerSession } from "./services/timerSession";
 import { getErrorMessage } from "./utils/errors";
 import "./style.css";
 
-type View = "tracking" | "history" | "analysis";
+type View = "tracking" | "history";
 
 const activeView = ref<View>("tracking");
 const loading = ref(true);
@@ -33,6 +32,8 @@ const settingsError = ref("");
 const selectedTracker = ref<Tracker | null>(null);
 const editingEvent = ref<Event | null>(null);
 const timezoneInput = ref("");
+const hourFormatInput = ref<HourFormat>("system");
+let noticeTimeout: ReturnType<typeof setTimeout> | undefined;
 
 const {
   editor,
@@ -64,6 +65,9 @@ const {
   settingsOpen,
   timezoneInput,
   closeSettings,
+});
+watch(store, (activeStore) => {
+  hourFormatInput.value = activeStore.state.value?.hourFormat ?? "system";
 });
 const {
   databaseEditorOpen,
@@ -121,9 +125,6 @@ const pageTitle = computed(() => {
   if (activeView.value === "history") {
     return "Event history";
   }
-  if (activeView.value === "analysis") {
-    return "Analysis";
-  }
   return "Your trackers";
 });
 
@@ -136,11 +137,25 @@ watch(
   { immediate: true },
 );
 
+watch(
+  notice,
+  (message) => {
+    clearTimeout(noticeTimeout);
+    if (message) {
+      noticeTimeout = setTimeout(() => {
+        notice.value = "";
+      }, 4000);
+    }
+  },
+  { flush: "sync" },
+);
+
 onMounted(() => {
   window.addEventListener("keydown", closeTopModalOnEscape);
 });
 
 onUnmounted(() => {
+  clearTimeout(noticeTimeout);
   window.removeEventListener("keydown", closeTopModalOnEscape);
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
@@ -218,6 +233,7 @@ function openSettings(): void {
   settingsError.value = "";
   prepareSettings();
   timezoneInput.value = state.value?.timezone ?? "UTC";
+  hourFormatInput.value = state.value?.hourFormat ?? "system";
   settingsOpen.value = true;
 }
 
@@ -267,6 +283,7 @@ async function handleTimerAction(
       await store.value.resumeTimer(trackerId);
     } else {
       await store.value.stopTimer(trackerId);
+      notice.value = "Event saved locally and pending sync.";
     }
   } catch (error) {
     appError.value = getErrorMessage(error);
@@ -314,9 +331,12 @@ async function deleteEvent(eventId: string): Promise<void> {
 async function saveTimezone(): Promise<void> {
   settingsError.value = "";
   try {
-    await store.value.setTimezone(timezoneInput.value.trim());
+    await store.value.setTimezone(
+      timezoneInput.value.trim(),
+      hourFormatInput.value,
+    );
     closeSettings();
-    notice.value = "Timezone preference saved locally.";
+    notice.value = "Settings saved locally.";
   } catch (error) {
     settingsError.value = getErrorMessage(error);
   }
@@ -355,13 +375,6 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
           @click="activeView = 'history'"
         >
           History
-        </button>
-        <button
-          type="button"
-          :class="{ active: activeView === 'analysis' }"
-          @click="activeView = 'analysis'"
-        >
-          Analysis
         </button>
       </nav>
 
@@ -407,10 +420,6 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
             ×
           </button>
         </div>
-        <p v-if="notice && !settingsOpen" class="save-notice" role="status">
-          {{ notice }}
-        </p>
-
         <header class="page-heading">
           <div>
             <p class="eyebrow">
@@ -474,6 +483,7 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
             :key="tracker.id"
             :tracker="tracker"
             :timezone="state.timezone"
+            :hour-format="state.hourFormat"
             :events="eventsFor(tracker.id)"
             :session="sessionFor(tracker.id)"
             :disabled="connectionBusy"
@@ -483,25 +493,21 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
           />
         </section>
 
-        <EventHistory
-          v-else-if="activeView === 'history'"
-          :events="state.events"
+        <AnalysisView
+          v-else
           :trackers="state.trackers"
+          :records="state.events"
           :activity="state.activity"
           :timezone="state.timezone"
+          :hour-format="state.hourFormat"
           :disabled="connectionBusy"
           @edit="openEditEvent"
           @delete="deleteEvent"
         />
-
-        <AnalysisView
-          v-else
-          :trackers="state.trackers"
-          :events="state.events.map((record) => record.event)"
-          :timezone="state.timezone"
-        />
       </template>
     </main>
+
+    <p v-if="notice" class="save-notice toast" role="status">{{ notice }}</p>
 
     <button
       v-if="!loading && state && activeView === 'tracking'"
@@ -583,8 +589,6 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
             ×
           </button>
         </div>
-        <p v-if="notice" class="save-notice" role="status">{{ notice }}</p>
-
         <DatabaseListSettings
           :databases="configuration.databases"
           :active-database-id="configuration.activeDatabaseId"
@@ -612,6 +616,14 @@ async function runSafely(action: () => Promise<void>): Promise<void> {
             Local dates are interpreted in this timezone. Use a name such as
             Europe/Berlin or America/New_York.
           </p>
+          <label>
+            Clock format
+            <select v-model="hourFormatInput" :disabled="connectionBusy">
+              <option value="system">System default</option>
+              <option value="12">12-hour</option>
+              <option value="24">24-hour</option>
+            </select>
+          </label>
           <p v-if="settingsError" class="form-error" role="alert">
             {{ settingsError }}
           </p>

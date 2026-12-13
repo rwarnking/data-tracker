@@ -22,10 +22,10 @@ stores its working copy locally, with no application server.
 
 - Create timestamp, timerange, and numeric trackers.
 - Record events now or manually, pause/resume timers, and review event history.
-- Analyze local data with timezone-aware monthly heatmaps and day, week, month, or custom-range bar charts.
+- Explore local history in a filterable table, timezone-aware calendar, bar chart, or multi-tracker line chart.
 - Store data in browser IndexedDB and work offline.
 - Persist updates atomically across open tabs; reload another tab to see newer data.
-- Set an IANA timezone.
+- Set an IANA timezone and choose a 12-hour, 24-hour, or system-default clock.
 - Encrypt GitHub database files with browser-native AES-256-GCM and PBKDF2.
 - Configure multiple GitHub repositories, merge remote updates, and commit changes manually.
 - Automatically commit pending changes weekly while the app is open; failed attempts remain pending for retry.
@@ -40,12 +40,19 @@ GitHub repositories for you.
 ## Usage
 
 Start the app with `npm run dev`, then open the local URL shown in the terminal.
-Create a tracker and record events from the Tracking view; use History to review
-or edit pending events. Analysis shows a tracker’s monthly heatmap and aggregated
-bar chart, with selectable dates and underlying events. Settings lets you change
-the timezone, choose between Local only and configured GitHub databases, edit
+Create a tracker and record events from the Tracking view. History provides a
+filterable event table, a monthly calendar, bar charts, and daily line charts;
+pending events can be edited or deleted. Calendar colors use the all-time maximum
+daily magnitude for the selected metric. Timeranges count on every day active.
+Bar averages are averages of daily totals, including days without events. Line
+charts share one axis for trackers of the selected type, even if numeric units
+differ. Calendar days and bar periods can be selected to inspect their events.
+Settings lets you change
+the timezone and clock format, choose between Local only and configured GitHub databases, edit
 saved credentials, and add another repository with a fine-grained token and encryption passphrase. Each
 GitHub repository is a separate database; adding one does not replace Local only.
+The clock format is saved locally per database and is not synced or exported.
+Browser-native time entry controls continue to follow the browser's locale.
 The token needs Contents read/write access to that repository. The repository
 must be empty for a new database, or contain an existing database
 at `main/database.enc`. Avoid changing the repository during initialization:

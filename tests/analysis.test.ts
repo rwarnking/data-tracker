@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateEvents,
   getMonthlyHeatmap,
+  getRecordedDailyValues,
 } from "../src/services/analysis";
 import type { Event } from "../src/types/event";
 import type { Tracker } from "../src/types/tracker";
@@ -191,6 +192,24 @@ describe("local analysis aggregation", () => {
     ]);
     expect(weekly[0].value).toBe(180 * 60 * 1000);
     expect(daily.map((bucket) => bucket.eventCount)).toEqual([1, 1]);
+    expect(getRecordedDailyValues(tracker, events, "Europe/Berlin", "count").map((bucket) => bucket.value))
+      .toEqual([1, 1]);
+    expect(getRecordedDailyValues(tracker, events, "Europe/Berlin", "duration").map((bucket) => bucket.value))
+      .toEqual([30 * 60 * 1000, 150 * 60 * 1000]);
+    expect(aggregateEvents(tracker, events, "Europe/Berlin", "2024-03-30", "2024-03-31", "week", "daily-average")[0].value)
+      .toBe(90 * 60 * 1000);
+  });
+
+  it("uses daily totals for bar averages and counts empty days", () => {
+    const tracker = numericTracker("average");
+    const events: Event[] = [
+      { id: "a", trackerId: tracker.id, revision: 1, type: "numeric", timestamp: "2024-03-04T08:00:00.000Z", value: 2 },
+      { id: "b", trackerId: tracker.id, revision: 1, type: "numeric", timestamp: "2024-03-04T09:00:00.000Z", value: 4 },
+    ];
+    expect(aggregateEvents(tracker, events, "UTC", "2024-03-04", "2024-03-06", "week", "sum")[0].value).toBe(6);
+    expect(aggregateEvents(tracker, events, "UTC", "2024-03-04", "2024-03-06", "week", "daily-average")[0].value).toBe(2);
+    expect(getRecordedDailyValues(tracker, events, "UTC", "average")[0].value).toBe(3);
+    expect(getRecordedDailyValues(tracker, events, "UTC", "count")[0].value).toBe(2);
   });
 
   it("uses configured timezone for heatmap dates and preserves negative numeric values", () => {
@@ -221,6 +240,7 @@ describe("local analysis aggregation", () => {
       intensity: 4,
       eventCount: 1,
     });
+    expect(cells.find((item) => item.date === "2024-02-28")?.intensity).toBe(0);
   });
 
   it("rejects invalid date ranges instead of silently returning misleading values", () => {

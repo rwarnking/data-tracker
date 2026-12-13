@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   assertUtcTimestamp,
+  formatInTimeZone,
   getZonedCalendarDate,
   localDateTimeToUtc,
   toUtcIsoString,
 } from "../src/utils/dates";
 
 describe("date and time handling", () => {
+  it("formats midnight and afternoon using the selected clock", () => {
+    const midnight = "2026-03-01T00:15:00.000Z";
+    const afternoon = "2026-03-01T13:15:00.000Z";
+    for (const [timestamp, cycle] of [[midnight, "h23"], [afternoon, "h12"]] as const) {
+      expect(formatInTimeZone(timestamp, "UTC", "short", cycle === "h23" ? "24" : "12"))
+        .toBe(new Intl.DateTimeFormat(undefined, {
+          dateStyle: "medium", timeStyle: "short", timeZone: "UTC", hourCycle: cycle,
+        }).format(new Date(timestamp)));
+    }
+  });
+
   it("normalizes timestamps to UTC and derives calendar dates in the configured zone", () => {
     expect(toUtcIsoString("2026-12-01T08:00:00+01:00")).toBe(
       "2026-12-01T07:00:00.000Z",

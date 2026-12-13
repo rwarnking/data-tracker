@@ -8,6 +8,7 @@ import { LocalStorageEncryptionKeyStorage } from "../src/services/encryptionKeyS
 import { LocalStorageGitHubConfigurationStorage } from "../src/services/githubConfigurationStorage";
 import { parseGitHubRepositoryUrl } from "../src/services/githubRepository";
 import type { GitHubDatabaseConfiguration } from "../src/types/github";
+import { formatInTimeZone } from "../src/utils/dates";
 
 const mocks = vi.hoisted(() => ({
   scanned: "",
@@ -113,6 +114,7 @@ afterEach(() => {
   }
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   if (originalScrollIntoView) {
     Object.defineProperty(Element.prototype, "scrollIntoView", originalScrollIntoView);
   } else {
@@ -121,6 +123,102 @@ afterEach(() => {
 });
 
 describe("GitHub database settings", () => {
+  it("shows a temporary toast after saving a timezone", async () => {
+    const root = await openSettings();
+    vi.useFakeTimers();
+    button(root, "Save settings").click();
+    await vi.advanceTimersByTimeAsync(100);
+    await nextTick();
+    expect(root.querySelector(".toast")?.textContent).toContain("Settings saved locally.");
+    expect(root.querySelector(".settings-panel")).toBeNull();
+    await vi.advanceTimersByTimeAsync(4000);
+    await nextTick();
+    expect(root.querySelector(".toast")).toBeNull();
+  });
+
+  it("refreshes the saved-event toast when tracking again", async () => {
+    const root = await openSettings();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]')?.click();
+    await nextTick();
+    button(root, "Create your first tracker").click();
+    await nextTick();
+    setInput(root.querySelector<HTMLInputElement>('input[placeholder="e.g. Exercise"]')!, "Water");
+    button(root, "Create tracker").click();
+    await vi.waitFor(() => expect(root.querySelector(".tracker-card")).not.toBeNull());
+
+    vi.useFakeTimers();
+    button(root, "Track now").click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(root.querySelector(".toast")?.textContent).toContain("Event saved locally and pending sync.");
+    await vi.advanceTimersByTimeAsync(3000);
+    button(root, "Track now").click();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(root.querySelector(".toast")?.textContent).toContain("Event saved locally and pending sync.");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(root.querySelector(".toast")).toBeNull();
+  });
+
+  it("shows a saved-event toast when stopping a timer", async () => {
+    const root = await openSettings();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]')?.click();
+    await nextTick();
+    button(root, "Create your first tracker").click();
+    await nextTick();
+    setInput(root.querySelector<HTMLInputElement>('input[placeholder="e.g. Exercise"]')!, "Exercise");
+    root.querySelector<HTMLInputElement>('input[value="timerange"]')?.click();
+    await nextTick();
+    button(root, "Create tracker").click();
+    await vi.waitFor(() => expect(root.querySelector(".tracker-card")).not.toBeNull());
+    button(root, "Start").click();
+    await vi.waitFor(() => expect(root.querySelector(".tracker-card-running")).not.toBeNull());
+    button(root, "Stop").click();
+    await vi.waitFor(() => expect(root.querySelector(".toast")?.textContent)
+      .toContain("Event saved locally and pending sync."));
+  });
+
+  it("saves the clock format and updates tracker and history timestamps", async () => {
+    const root = await openSettings();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]')?.click();
+    await nextTick();
+    button(root, "Create your first tracker").click();
+    await nextTick();
+    setInput(root.querySelector<HTMLInputElement>('input[placeholder="e.g. Exercise"]')!, "Water");
+    button(root, "Create tracker").click();
+    await vi.waitFor(() => expect(root.querySelector(".tracker-card")).not.toBeNull());
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-01T13:15:00.000Z"));
+    button(root, "Track now").click();
+    await vi.advanceTimersByTimeAsync(100);
+    root.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')?.click();
+    await nextTick();
+    setInput(root.querySelector<HTMLInputElement>('input[placeholder="Europe/Berlin"]')!, "UTC");
+    const select = root.querySelector<HTMLSelectElement>(".settings-form select")!;
+    expect(select.value).toBe("system");
+    select.value = "24";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    button(root, "Save settings").click();
+    await vi.advanceTimersByTimeAsync(100);
+    const timestamp = "2026-03-01T13:15:00.000Z";
+    expect(root.querySelector(".last-tracked")?.textContent)
+      .toContain(formatInTimeZone(timestamp, "UTC", "short", "24"));
+    button(root, "History").click();
+    await nextTick();
+    expect(root.querySelector(".history-table")?.textContent)
+      .toContain(formatInTimeZone(timestamp, "UTC", "short", "24"));
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')?.click();
+    await nextTick();
+    const savedSelect = root.querySelector<HTMLSelectElement>(".settings-form select")!;
+    expect(savedSelect.value).toBe("24");
+    savedSelect.value = "12";
+    savedSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    button(root, "Save settings").click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(root.querySelector(".history-table")?.textContent)
+      .toContain(formatInTimeZone(timestamp, "UTC", "short", "12"));
+  });
+
   it("lists databases and edits one without changing another or allowing URL edits", async () => {
     const first = database("first/repo", "old-token");
     const second = database("second/repo", "other-token");

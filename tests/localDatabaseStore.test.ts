@@ -30,6 +30,20 @@ class MemoryStorage implements LocalDatabaseStorage {
 }
 
 describe("local database store", () => {
+  it("persists clock preferences without adding them to synced snapshots", async () => {
+    const storage = new MemoryStorage();
+    const store = new LocalDatabaseStore(storage);
+    await store.initialize();
+    await store.setTimezone("UTC", "24");
+    const reopened = new LocalDatabaseStore(storage);
+    await reopened.initialize();
+    expect(reopened.state.value?.hourFormat).toBe("24");
+    await reopened.mergeRemoteSnapshot(createDatabaseSnapshot("Europe/Berlin"));
+    expect(reopened.state.value?.hourFormat).toBe("24");
+    await expect(reopened.setTimezone("invalid-zone", "12")).rejects.toThrow();
+    expect(reopened.state.value?.hourFormat).toBe("24");
+  });
+
   it("persists trackers and pending events, and records pending edits and deletions", async () => {
     const storage = new MemoryStorage();
     const store = new LocalDatabaseStore(storage);

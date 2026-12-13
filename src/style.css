@@ -184,7 +184,7 @@ summary:focus-visible {
 }
 
 .page-heading {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
 }
 
 .page-actions {
@@ -325,6 +325,17 @@ h3 {
   border-radius: 16px;
   background: linear-gradient(145deg, rgb(28 37 49 / 98%), rgb(23 30 40 / 98%));
   box-shadow: 0 12px 32px rgb(0 0 0 / 10%);
+  transition: border-color 2s ease-out, box-shadow 2s ease-out;
+}
+
+.tracker-card-running,
+.tracker-card-highlight {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 12px 32px rgb(0 0 0 / 10%);
+}
+
+.tracker-card-highlight {
+  transition: none;
 }
 
 .tracker-card-header {
@@ -337,12 +348,25 @@ h3 {
 
 .tracker-card h2 {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 19px;
   font-weight: 700;
 }
 
+.timestamp-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(34px, 1fr);
+  gap: 8px;
+  margin-bottom: 0;
+}
+
 .tracker-menu {
   position: relative;
+}
+
+.timestamp-header .tracker-menu {
+  justify-self: end;
 }
 
 .tracker-menu summary {
@@ -361,6 +385,10 @@ h3 {
 
 .tracker-menu summary::-webkit-details-marker {
   display: none;
+}
+
+.history-menu summary {
+  width: 26px;
 }
 
 .tracker-menu[open] summary,
@@ -401,7 +429,7 @@ h3 {
 
 .timer-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px 14px;
 }
@@ -434,14 +462,29 @@ h3 {
   width: 88px;
 }
 
-.value-input {
-  max-width: 220px;
+.numeric-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  margin: -4px 0 13px;
+}
+
+.numeric-row input {
+  min-width: 0;
+  max-width: 220px;
+}
+
+.numeric-unit {
+  flex-shrink: 0;
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
+}
+
+.numeric-row .button {
+  flex-shrink: 0;
 }
 
 input::placeholder {
@@ -453,14 +496,10 @@ input::placeholder {
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  margin: 14px 0 0;
-  padding-top: 10px;
+  margin: 8px 0 0;
+  padding-top: 8px;
   border-top: 1px solid rgb(255 255 255 / 6%);
   font-size: 11px;
-}
-
-.timer-row + .last-tracked {
-  margin-top: 4px;
 }
 
 .last-tracked > :where(span:nth-child(2)) {
@@ -475,6 +514,34 @@ input::placeholder {
 @container (width < 400px) {
   .last-tracked-suffix {
     display: none;
+  }
+
+  @container (width < 380px) {
+    .timer-row {
+      gap: 8px;
+    }
+
+    .timer-display {
+      font-size: clamp(12px, calc((17cqi - 9px) * var(--timer-font-scale)), 43px);
+    }
+
+    .timer-row-idle .timer-display {
+      font-size: clamp(12px, calc((24cqi - 10px) * var(--timer-font-scale)), 43px);
+    }
+
+    .timer-actions {
+      gap: 6px;
+    }
+
+    .timer-actions .button {
+      padding-right: 8px;
+      padding-left: 8px;
+      font-size: 12px;
+    }
+
+    .timer-primary {
+      width: clamp(56px, 20cqi, 76px);
+    }
   }
 }
 
@@ -561,56 +628,115 @@ input::placeholder {
   color: var(--accent);
 }
 
-.history-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.history-row {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 13px;
-  padding: 14px 0;
-  border-top: 1px solid rgb(255 255 255 / 5.5%);
-}
-
-.history-marker {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.marker-numeric {
-  background: #9c8bff;
-}
-
-.marker-timerange {
-  background: #f1b966;
-}
-
-.history-content {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.history-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  white-space: nowrap;
   font-size: 12px;
 }
 
-.history-content strong {
+.history-date-column {
+  width: 34%;
+}
+
+.history-value-column {
+  width: 22%;
+}
+
+.history-status-column {
+  width: 18px;
+}
+
+.history-show-pending .history-status-column {
+  width: 76px;
+}
+
+.history-actions-column {
+  width: 34px;
+}
+
+.history-table th,
+.history-table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid rgb(255 255 255 / 5.5%);
+  text-align: left;
+}
+
+.history-table th {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+
+.history-cell-text {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.history-content .muted {
+.history-short-label {
+  display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.history-pending-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e6bb7c;
+}
+
+.history-status-legend {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0 0;
+  color: var(--muted);
   font-size: 11px;
 }
 
-.history-actions {
-  display: flex;
-  gap: 9px;
+.history-menu .tracker-menu-panel {
+  position: fixed;
+  z-index: 15;
+  white-space: normal;
+}
+
+.history-detail-dialog {
+  width: min(100% - 32px, 480px);
+  color: var(--text);
+}
+
+.history-detail-dialog::backdrop {
+  background: rgb(4 8 13 / 76%);
+}
+
+.history-details-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.history-details-list dt {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.history-details-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .text-button {
@@ -682,6 +808,17 @@ input::placeholder {
   border-color: rgb(97 221 195 / 22%);
   background: rgb(97 221 195 / 7%);
   color: #8de5d3;
+}
+
+.toast {
+  position: fixed;
+  z-index: 40;
+  right: 16px;
+  bottom: 16px;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  background: #1d3836;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 30%);
 }
 
 .inline-alert :where(.icon-button) {
@@ -1333,7 +1470,8 @@ input::placeholder {
 }
 
 .analysis-toolbar {
-  flex-wrap: wrap;
+  align-items: flex-start;
+  flex-direction: column;
 }
 
 .analysis-control {
@@ -1359,6 +1497,7 @@ input::placeholder {
 
 .analysis-view-switch {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 3px;
   padding: 4px;
   border: 1px solid var(--border);
@@ -1404,6 +1543,52 @@ input::placeholder {
   font-size: 11px;
 }
 
+.metric-control {
+  max-width: 220px;
+  margin-bottom: 18px;
+}
+
+.heatmap-maxima {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.analysis-export {
+  align-self: flex-end;
+}
+
+.line-chart {
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+
+.line-chart text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.line-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.line-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.line-legend span {
+  width: 12px;
+  height: 3px;
+}
+
 .month-navigation {
   gap: 10px;
 }
@@ -1428,6 +1613,15 @@ input::placeholder {
   cursor: pointer;
   font-size: 20px;
   line-height: 1;
+}
+
+.history-menu .tracker-menu-panel button {
+  display: block;
+}
+
+.history-menu .tracker-menu-panel button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .month-navigation button svg {
@@ -1607,8 +1801,8 @@ input::placeholder {
 }
 
 .bar-chart-controls {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 19px;
 }
@@ -1768,7 +1962,8 @@ input::placeholder {
   .page-heading {
     align-items: flex-start;
     flex-direction: column;
-    margin-bottom: 24px;
+    gap: 0;
+    margin-bottom: 14px;
   }
 
   .page-actions {
@@ -1782,6 +1977,10 @@ input::placeholder {
   .database-switcher,
   .weekly-due {
     grid-column: 1 / -1;
+  }
+
+  .page-heading .weekly-due {
+    margin-top: 12px;
   }
 
   .page-heading h1 {
@@ -1803,23 +2002,6 @@ input::placeholder {
 
   .history-section {
     padding: 18px 15px;
-  }
-
-  .history-row {
-    grid-template-columns: 9px minmax(0, 1fr) auto;
-    gap: 9px;
-  }
-
-  .history-row > .status-pill {
-    grid-column: 2;
-    justify-self: start;
-  }
-
-  .history-actions {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    flex-direction: column;
-    align-items: flex-end;
   }
 
   .activity-row {
@@ -1877,13 +2059,52 @@ input::placeholder {
 
   .bar-chart-controls {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .analysis-control select,
   .analysis-control input {
     min-width: 0;
     width: 100%;
+  }
+
+  .analysis-bar-grid {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .analysis-bar-column {
+    flex: none;
+  }
+
+  .analysis-bar-button {
+    grid-template-columns: 58px minmax(0, 1fr) 58px;
+    grid-template-rows: 36px;
+    height: auto;
+    align-items: center;
+  }
+
+  .analysis-bar-track {
+    height: 28px;
+  }
+
+  .analysis-bar-track::before {
+    top: 0;
+    left: var(--horizontal-zero);
+    width: 1px;
+    height: 100%;
+  }
+
+  .analysis-bar-fill {
+    top: 25%;
+    left: var(--bar-left);
+    width: var(--bar-height);
+    height: 50%;
+  }
+
+  .analysis-bar-label {
+    align-self: center;
   }
 
   .floating-add {
@@ -1956,24 +2177,27 @@ input::placeholder {
   }
 }
 
+@media (width <= 480px) {
+  .history-wide-label {
+    position: absolute;
+    visibility: hidden;
+  }
+
+  .history-short-label {
+    display: inline;
+  }
+
+  .history-show-pending .history-wide-label {
+    position: static;
+    visibility: visible;
+  }
+
+  .history-show-pending .history-short-label {
+    display: none;
+  }
+}
+
 @media (width <= 390px) {
-  .timer-row {
-    gap: 8px;
-  }
-
-  .timer-actions {
-    gap: 6px;
-  }
-
-  .timer-actions .button {
-    padding-right: 10px;
-    padding-left: 10px;
-  }
-
-  .timer-primary {
-    width: 76px;
-  }
-
   .topbar {
     gap: 8px;
     padding-right: 12px;
@@ -1987,10 +2211,6 @@ input::placeholder {
   .primary-nav button {
     padding: 0 6px;
     font-size: 10px;
-  }
-
-  .history-row {
-    gap: 6px;
   }
 
   .status-pill {
@@ -2017,20 +2237,5 @@ input::placeholder {
   .modal-panel {
     padding-right: 14px;
     padding-left: 14px;
-  }
-}
-
-@media (width <= 300px) {
-  .timer-row {
-    gap: 6px;
-  }
-
-  .timer-actions .button {
-    padding-right: 8px;
-    padding-left: 8px;
-  }
-
-  .timer-primary {
-    width: 70px;
   }
 }
